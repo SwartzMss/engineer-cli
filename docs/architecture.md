@@ -33,6 +33,10 @@ engineer-cli 提供本地运行状态、npm 自更新和 TRAE Skill 管理。CLI
 
 `skills` 从包内读取 Skill，支持 TRAE 全局和项目作用域。安装会检查同名目录，更新和卸载只处理带有效管理标记的目录。部署方式见 [README](../README.md#trae-skill-安装与管理)，文件组织见 [Skills 目录规范](../skills/README.md)。
 
+## 个人协作偏好
+
+`preferences` 通过本地运行时读写当前用户的 JSON 文件。提交时持有独占锁，并用同目录临时文件替换原文件。Skill 的读取时机、记录范围和确认方式见[个人协作偏好](personal-preferences.md)。
+
 ## 验证
 
 `npm run check` 执行类型检查、构建和测试。更新集成测试使用本地模拟 Registry 和临时 npm 前缀，Skill 文件操作使用临时项目。命令、测试与发版流程见 [AGENTS.md](../AGENTS.md)。
