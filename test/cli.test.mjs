@@ -30,6 +30,13 @@ test("CLI exposes root and selected-domain help plus version", () => {
   assert.match(skillsHelp.stdout, /update/);
   assert.match(skillsHelp.stdout, /uninstall/);
 
+  assert.match(help.stdout, /^\s+preferences\b/m);
+  const preferencesHelp = runCli(["preferences", "--help"]);
+  assert.equal(preferencesHelp.status, 0);
+  for (const command of ["list", "add", "edit", "remove"]) {
+    assert.match(preferencesHelp.stdout, new RegExp("^\\s+" + command + "\\b", "m"));
+  }
+
   const version = runCli(["--version"]);
   assert.equal(version.status, 0);
   assert.match(version.stdout.trim(), /^0\.1\.0$/);

@@ -2,7 +2,8 @@
 
 ## 未发布
 
-- 将首发范围收敛为 `system` 和 `skills`。GitLab、Jenkins 和 GDB 调试由 Agent 使用各自可用的工具处理。
+- 新增 `preferences list/add/edit/remove`。Skill 首次启用时读取本机个人协作偏好，可在不同仓库与 IDE 中复用。
+- GitLab、Jenkins 和 GDB 调试由 Agent 使用各自可用的工具处理。
 - 更正总入口 Skill 的 JSON 说明，Agent 可以读取写操作的预览结果。
 - `--timeout` 超出取值范围或格式错误时，CLI 会在执行请求前返回参数错误。
 - 从源码链接运行 `system update` 时，CLI 会提示更新并重新构建源码，或改为安装 npm 包。

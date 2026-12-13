@@ -2,6 +2,10 @@ import type { Command } from "commander";
 import { setCommandMetadata } from "./metadata.js";
 
 const domains = {
+  preferences: {
+    description: "Manage personal collaboration preferences.",
+    load: () => import("./domains/preferences.js"),
+  },
   system: {
     description: "Inspect or update the local CLI runtime.",
     load: () => import("./domains/system.js"),

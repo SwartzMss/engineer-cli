@@ -77,6 +77,20 @@ JSON 模式下，最终结果写入 stdout 且只占一行；进度事件写入 
 
 `--timeout <毫秒>` 用于 `system update`，设置 npm 更新检查与 Registry 请求的超时。默认 20000，接受 1 到 2147483647 之间的整数。
 
+## 个人协作偏好
+
+同一系统用户的各个 IDE 和仓库共用 `~/.engineer-cli/preferences.json`，无需 Git。首次读取返回空列表，确认保存时创建文件。每条偏好包含稳定的 `id` 和 `text`。
+
+```sh
+engineer-cli --json preferences list
+engineer-cli preferences add "代码评审时先列阻塞合入的问题"       # 预览
+engineer-cli --yes preferences add "代码评审时先列阻塞合入的问题"
+engineer-cli --yes preferences edit <id> "代码评审时按严重程度列出问题"
+engineer-cli --yes preferences remove <id>
+```
+
+总入口 Skill 在每个会话首次启用时读取偏好。用户明确要求记住的跨项目习惯可以直接保存；推测出的习惯或范围不清的约定先向用户确认。已有安装可用 `engineer-cli --yes skills update engineer-cli` 同步 Skill。
+
 ## Agent Skill
 
 npm 包随附 `engineer-cli` Skill，说明命令发现、JSON 输出和更新预览。安装 CLI 后，可将该 Skill 部署到 TRAE。
@@ -129,7 +143,7 @@ src/
 ├── cli/
 │   ├── index.ts              根命令、全局选项、根钩子
 │   ├── commands/
-│   │   └── domains/           命令域定义（system、skills）
+│   │   └── domains/           命令域定义（system、skills、preferences）
 │   ├── handlers/              命令处理与结果组织
 │   └── hooks/                 全局前置检查
 ├── runtime/                   本机运行时能力
