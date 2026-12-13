@@ -37,6 +37,10 @@ engineer-cli 提供本地运行状态、npm 自更新和 TRAE Skill 管理。CLI
 
 `preferences` 通过本地运行时读写当前用户的 JSON 文件。提交时持有独占锁，并用同目录临时文件替换原文件。Skill 的读取时机、记录范围和确认方式见[个人协作偏好](personal-preferences.md)。
 
+## Agent 性能与可观测性
+
+Agent 调用效率、任务级 Trace、聚合命令、并行请求、缓存及分阶段验收方案见[Agent 调用效率与性能可观测性设计](agent-performance-observability.md)。该文档是待验证的设计提案，不代表相关能力已经实现。
+
 ## 验证
 
 `npm run check` 执行类型检查、构建和测试。更新集成测试使用本地模拟 Registry 和临时 npm 前缀，Skill 文件操作使用临时项目。命令、测试与发版流程见 [AGENTS.md](../AGENTS.md)。
