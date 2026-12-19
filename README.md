@@ -43,7 +43,43 @@ engineer-cli --json system update            # 以 JSON 查看版本和变更记
 
 更新结果显示当前版本、npm 上的最新版本和变更记录链接。脚本和 Agent 可读取 JSON 里的 `data.currentVersion`、`data.latestVersion` 和 `data.changelogUrl`。
 
-需要定期自动更新时，可让 cron 或 Windows 任务计划程序执行 `engineer-cli --json --yes system update`。计划任务需使用对应的 Node.js、npm 全局安装路径和 Registry 配置。更新成功后，下一次运行使用新版本。
+### 自动更新与使用统计
+
+npm 全局安装默认在首次业务命令结束后查询新版，此后每隔 24 小时由下一次调用触发。源码链接不参与自动升级。默认只检查，开启自动安装后将安装更高的稳定版，下次运行使用新版本。状态中的 `outcome` 显示最近的检查结果。自动检查或安装可能延长本次进程的退出时间，失败不改变业务命令的退出码。
+
+```sh
+engineer-cli system auto-update status
+engineer-cli --yes system auto-update enable
+engineer-cli --yes system auto-update check-only
+engineer-cli --yes system auto-update disable
+```
+
+使用统计默认关闭，需要自行指定可信的接收服务。下面的示例连接本机服务。跨机器使用时换成 HTTPS 地址。所有设置变更去掉 `--yes` 可预览，`--dry-run` 优先。
+
+```sh
+engineer-cli system telemetry status
+engineer-cli --yes system telemetry enable --endpoint http://127.0.0.1:8787/v1/usage
+engineer-cli --yes system telemetry disable
+```
+
+确认开启后 CLI 会向指定服务注册随机环境 ID，自动保存独立凭证。注册失败时保留本地计数，下一轮推送重试。用 `engineer-cli --json system telemetry status` 查看 `registration` 和后台对应的 `installation` 编号。请勿分享本地统计数据库。
+
+开启后在用户目录的 `.engineer-cli/telemetry.sqlite` 按 UTC 日累计命令、结果、Skill 安装变化和版本。上报还包含随机环境 ID、平台、批次 ID 与触发原因。不会发送命令参数、个人偏好、路径或错误原文。升级成功且有数据时立即推送，平时从首次计数或上次尝试起满 24 小时后随下一次业务调用推送。两者同时到期只发一次。未送达的计数保留近 90 个 UTC 日。
+
+设置 `DO_NOT_TRACK=1` 或 `ENGINEER_CLI_TELEMETRY=0` 临时停止统计。CI 环境及显式 `--dry-run` 跳过自动调度。关闭统计会清除本机 ID 与待发数据。更换接收地址前需先关闭。服务端已接收的数据按其保留规则清理。参见[接收服务与统计查询](docs/usage-telemetry.md)。
+
+### 浏览器统计后台
+
+在接收服务所在机器使用 Node.js 24+。先按[接收服务说明](docs/usage-telemetry.md)启动服务，再从仓库根目录另开一个终端，使用相同的 USAGE_DB 执行以下命令。
+
+```sh
+npm run build:server
+npm run start:dashboard
+```
+
+打开 [本机统计后台](http://127.0.0.1:8788/)。页面每分钟刷新，支持近 7、30、90 个 UTC 日，含当日。示例模式只使用内存数据。后台默认监听 127.0.0.1，可用 DASHBOARD_PORT 修改端口。首次使用从运行后台的用户主目录读取 `.engineer-cli/admin-setup-8788.txt` 中的一次性初始化码，在浏览器为 admin 设置至少 12 个字符的密码。端口变更时文件名跟随端口。登录后可在「环境管理」查看注册和吊销凭证。管理员会话有效期 8 小时，退出或重启后台会使相应会话失效。请勿将后台端口转发到公网。
+
+[增长分析](http://127.0.0.1:8788/#growth) 对比最近两个完整的 7 天或 30 天周期，预留一个完整 UTC 日等待上报。可查看新增、活跃、累计环境、命令增减和次日及第 7 日留存。首次活跃和累计数只覆盖现存 90 天历史。
 
 ### 发布说明
 

@@ -32,16 +32,29 @@ function attachAction<TArgs extends readonly unknown[]>(
     const context = getCliContext(actionCommand);
     const actionArgs = args.slice(0, -1) as unknown as TArgs;
 
+    const complete = context.dryRun || process.env.CI || context.command.startsWith("system auto-update ")
+      || context.command.startsWith("system telemetry ") ? undefined
+      : await import("../../runtime/maintenance.js").then(m => m.start(context)).catch(() => undefined);
+    let outcome: "preview" | "success" | "error" = "error";
+    let effect: "changed" | "unchanged" | "na" = "na";
+    let update;
     try {
       const result = await handler(context, ...actionArgs);
       if (isWriteExecution(result)) {
         presentSuccess(result.data, context, result.status);
+        outcome = result.status;
+        if (context.command === "system update") update = result.data as { updated?: boolean; latestVersion?: string; updateAvailable?: boolean };
+        if (context.command === "skills install" && outcome === "success")
+          effect = (result.data as { installed: string[] }).installed.length ? "changed" : "unchanged";
       } else {
         presentSuccess(result, context);
+        outcome = "success";
       }
     } catch (error) {
       presentError(error, context);
       process.exitCode = toCliError(error).exitCode;
+    } finally {
+      await complete?.(outcome, effect, update).catch(() => {});
     }
   });
 }
