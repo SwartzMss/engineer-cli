@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { promisify } from "node:util";
 
+import init from "sql.js";
+
 const exec = promisify(execFile);
 const repo = fileURLToPath(new URL("../", import.meta.url));
 
@@ -20,6 +22,7 @@ test("system update uses npm's active global installation and resolves the scope
   await writeFile(npmrc, "");
   const env = {
     ...process.env,
+    HOME: dir, USERPROFILE: dir, CI: "", DO_NOT_TRACK: "", ENGINEER_CLI_TELEMETRY: "",
     npm_config_prefix: prefix,
     npm_config_cache: join(dir, "cache"),
     npm_config_userconfig: npmrc,
@@ -40,10 +43,16 @@ test("system update uses npm's active global installation and resolves the scope
   const { name: packageName, version: currentVersion } = JSON.parse(await readFile(join(repo, "package.json"), "utf8"));
   const installed = join(root.trim(), packageName);
   await mkdir(installed, { recursive: true });
-  await cp(join(repo, "dist"), join(installed, "dist"), { recursive: true });
-  // The fixture sits outside the repository so Node must resolve its dependencies here.
-  await cp(join(repo, "node_modules", "commander"), join(installed, "node_modules", "commander"), { recursive: true });
-  await cp(join(repo, "package.json"), join(installed, "package.json"));
+  async function installFixture() {
+    await cp(join(repo, "dist"), join(installed, "dist"), { recursive: true });
+    // The fixture sits outside the repository so Node must resolve its dependencies here.
+    await cp(join(repo, "node_modules", "commander"), join(installed, "node_modules", "commander"), { recursive: true });
+    await cp(join(repo, "package.json"), join(installed, "package.json"));
+    for (const name of ["proper-lockfile", "graceful-fs", "retry", "signal-exit", "sql.js", "zod"]) {
+      await cp(join(repo, "node_modules", name), join(installed, "node_modules", name), { recursive: true });
+    }
+  }
+  await installFixture();
   const nextVersion = `${Number(currentVersion.split(".")[0]) + 1}.0.0`;
   const changelogUrl = "https://github.com/SwartzMss/engineer-cli/blob/main/CHANGELOG.md";
   const manifest = {
@@ -60,8 +69,20 @@ test("system update uses npm's active global installation and resolves the scope
   let registry;
   let latest = currentVersion;
   let downloads = 0;
-  const server = createServer((request, response) => {
+  const reports = [];
+  let checks = 0;
+  const server = createServer(async (request, response) => {
+    if(request.url==="/v1/register")return response.end(JSON.stringify({token:"a".repeat(43),installation:1,expires:Date.now()+90*86400000}));
+    if (request.url === "/v1/usage") {
+      assert.equal(request.headers.authorization,"Bearer "+"a".repeat(43));
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      reports.push(JSON.parse(body));
+      response.writeHead(204).end();
+      return;
+    }
     if (decodeURIComponent(request.url) === `/${packageName}`) {
+      checks++;
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify({
         name: manifest.name,
@@ -144,6 +165,15 @@ test("system update uses npm's active global installation and resolves the scope
   assert.deepEqual(dryRun.data, preview.data);
   assert.equal(downloads, 0);
 
+  async function call(...args) {
+    const { stdout } = await exec(process.execPath, [entry, "--json", ...args], { cwd: dir, env });
+    return JSON.parse(stdout).data;
+  }
+  await call("--yes", "system", "telemetry", "enable", "--endpoint", registry + "/v1/usage");
+  const before = checks;
+  await call("system", "status");
+  assert.equal(checks, before);
+  assert.equal(reports.length, 0);
   const confirmed = await update(entry, ["--yes"]);
   assert.equal(confirmed.status, "success", JSON.stringify(confirmed.error));
   assert.equal(confirmed.data.updated, true);
@@ -151,4 +181,30 @@ test("system update uses npm's active global installation and resolves the scope
   const { stdout: installedOutput } = await exec(process.execPath, [join(installed, "bin.js")]);
   assert.equal(installedOutput.trim(), nextVersion);
   assert.equal(downloads, 1);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].trigger, "upgrade");
+  assert.equal(reports[0].batches[0].counts[0].version, currentVersion);
+
+  // Recreate the old global package and make both schedules due together.
+  await installFixture();
+  await call("--yes", "system", "auto-update", "check-only");
+  await call("system", "status");
+  assert.equal((await call("system", "auto-update", "status")).outcome, "available");
+  assert.equal(downloads, 1);
+  const checked = checks;
+  await call("system", "status");
+  assert.equal(checks, checked);
+  assert.equal(reports.length, 1);
+  const path = join(dir, ".engineer-cli", "telemetry.sqlite");
+  const SQL = await init();
+  const db = new SQL.Database(await readFile(path));
+  db.run("UPDATE settings SET attempt=1");
+  await writeFile(path, db.export());
+  db.close();
+  await call("--yes", "system", "auto-update", "enable");
+  await call("system", "status");
+  assert.equal(JSON.parse(await readFile(join(installed, "package.json"), "utf8")).version, nextVersion);
+  assert.equal(reports.length, 2);
+  assert.equal(reports[1].trigger, "upgrade");
+  assert.equal(reports[1].batches[0].counts[0].count, 3);
 });

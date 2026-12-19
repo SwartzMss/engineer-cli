@@ -25,16 +25,24 @@
   },
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit",
+    "build:server": "tsc -p server/tsconfig.json",
+    "start:server": "node server-dist/server/main.js",
+    "test": "npm run build && npm run build:server && node --test",
     "check": "npm run typecheck && npm test",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "start:dashboard": "node server-dist/server/start-dashboard.js"
   },
   "dependencies": {
-    "commander": "^13.1.0"
+    "commander": "^13.1.0",
+    "proper-lockfile": "^4.1.2",
+    "sql.js": "^1.17.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^18.19.0",
+    "@types/node": "^22.20.8",
+    "@types/proper-lockfile": "^4.1.4",
+    "@types/sql.js": "^1.16.1",
     "typescript": "^5.7.0"
   }
 }
