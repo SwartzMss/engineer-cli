@@ -34,7 +34,7 @@ function render() {
   $("copy").hidden = false;
   $("note").textContent = "所选时段暂无上报";
   $("hint").textContent =
-    "在本机 CLI 开启统计后，升级成功或首次计数满 24 小时后的下一次使用会触发推送。";
+    "在 CLI 开启统计后，升级成功或首次计数满 24 小时后的下一次使用会触发推送。";
   const growth = !!data.previous;
   $("popular").hidden = $("distributions").hidden = growth;
   $("retention").hidden =
@@ -252,16 +252,13 @@ function chart() {
 }
 
 async function load() {
-  if (!signedIn) return;
   const seq = ++sequence;
   $("sync").textContent = "正在刷新";
   try {
     const response = await fetch(
-      "/admin/" + view + "?days=" + days + "&demo=" + Number(demo),
+      "/" + view + "?days=" + days + "&demo=" + Number(demo),
       { signal: AbortSignal.timeout(8000) },
     );
-    if (response.status === 401)
-      return lockScreen(false, "会话已过期，请重新登录。");
     if (!response.ok) throw Error();
     const next = await response.json();
     if (seq !== sequence) return;
@@ -279,7 +276,7 @@ async function load() {
     $("notice").hidden = false;
     $("note").textContent = "暂时无法读取统计数据";
     $("hint").textContent =
-      "请检查本机服务和数据库后刷新。现有图表保留上次结果。";
+      "请检查统计服务和数据库后刷新。现有图表保留上次结果。";
     $("copy").hidden = true;
     demo = data?.demo ?? false;
     if (data) {
@@ -311,8 +308,15 @@ $("demo").onclick = () => {
 };
 $("refresh").onclick = load;
 $("copy").onclick = async () => {
-  const command =
-    "engineer-cli --yes system telemetry enable --endpoint http://127.0.0.1:8787/v1/usage";
+  const endpoint = data?.endpoint || (location.hostname === "127.0.0.1"
+    ? "http://127.0.0.1:8787/v1/usage" : "");
+  if (data?.endpointRequiresEnv) {
+    $("hint").textContent = "请将 ENGINEER_CLI_TELEMETRY_ENDPOINT 设为 " +
+      endpoint + "，再执行 engineer-cli --yes system telemetry enable";
+    return;
+  }
+  const command = "engineer-cli --yes system telemetry enable" +
+    (endpoint ? " --endpoint " + endpoint : "");
   try {
     await navigator.clipboard.writeText(command);
     $("copy").textContent = "已复制";
@@ -437,170 +441,6 @@ window.onhashchange = () => {
 if (view === "growth") metric = "added";
 new ResizeObserver(chart).observe($("plot"));
 setInterval(() => {
-  if (!document.hidden && signedIn) {
-    if (demo) checkSession();
-    else load();
-  }
+  if (!document.hidden && !demo) load();
 }, 60000);
-let signedIn = false,
-  initializing = false,
-  offset = 0;
-function lockScreen(first, message = "") {
-  signedIn = false;
-  sequence++;
-  data = undefined;
-  $("management").close();
-  $("content").hidden = $("actions").hidden = true;
-  $("login").hidden = false;
-  initializing = first;
-  $("setup-field").hidden = $("repeat-field").hidden = !first;
-  $("setup").required = $("repeat").required = first;
-  $("password").autocomplete = first ? "new-password" : "current-password";
-  $("credentials").reset();
-  $("login-title").textContent = first ? "设置管理员密码" : "管理员登录";
-  $("login-help").textContent = first
-    ? "请从运行后台的用户主目录打开 .engineer-cli/admin-setup-" +
-      location.port +
-      ".txt，复制初始化码。设置成功后该文件会自动删除。"
-    : "登录后查看使用趋势和管理上报凭证。";
-  $("submit").textContent = first ? "设置密码并登录" : "登录";
-  $("message").textContent = message;
-}
-function unlock() {
-  signedIn = true;
-  $("credentials").reset();
-  $("login").hidden = true;
-  $("content").hidden = $("actions").hidden = false;
-  load();
-}
-async function checkSession() {
-  try {
-    const state = await (await fetch("/admin/session")).json();
-    if (!state.authenticated) lockScreen(state.setup);
-    else if (!signedIn) unlock();
-  } catch {
-    lockScreen(false, "暂时无法连接后台，请刷新重试。");
-  }
-}
-function post(route, fields = {}) {
-  return fetch("/admin/" + route, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Engineer-Dashboard": "1",
-    },
-    body: JSON.stringify(fields),
-  });
-}
-$("credentials").onsubmit = async (e) => {
-  e.preventDefault();
-  const password = $("password").value;
-  if (initializing && password !== $("repeat").value) {
-    $("message").textContent = "两次输入的密码不一致。";
-    return;
-  }
-  $("submit").disabled = true;
-  try {
-    const response = await post("login", {
-      username: "admin",
-      password,
-      ...(initializing ? { setup: $("setup").value.trim() } : {}),
-    });
-    if (response.status === 204) unlock();
-    else
-      $("message").textContent =
-        response.status === 429
-          ? "尝试过于频繁，请稍后再试。"
-          : initializing
-            ? "初始化失败，请核对初始化码后重试。"
-            : "登录失败，请检查账号和密码。";
-  } catch {
-    $("message").textContent = "无法连接服务，请重试。";
-  } finally {
-    $("submit").disabled = false;
-  }
-};
-$("logout").onclick = async () => {
-  try {
-    const res = await post("logout");
-    if (res.status === 204 || res.status === 401) location.reload();
-    else throw Error();
-  } catch {
-    alert("退出失败，请检查服务连接后重试。");
-  }
-};
-const timestamp = (n) =>
-  n ? new Date(n).toLocaleString("zh-CN", { hour12: false }) : "—";
-async function devices(page) {
-  $("management").showModal();
-  $("records").replaceChildren();
-  $("summary").textContent = "正在读取注册环境…";
-  try {
-    const res = await fetch("/admin/installations?offset=" + page);
-    if (res.status === 401) return lockScreen(false, "会话已过期。");
-    if (!res.ok) throw Error();
-    const { stats, rows } = await res.json();
-    offset = page;
-    $("summary").textContent =
-      "累计注册 " +
-      stats.total +
-      "　今日新增 " +
-      stats.today +
-      "（UTC）　有效 " +
-      stats.valid +
-      "　已吊销 " +
-      stats.revoked;
-    $("prev").disabled = page === 0;
-    $("next").disabled = page + 50 >= stats.total;
-    $("records").innerHTML =
-      rows
-        .map((row) => {
-          const state = row.revoked
-            ? "已吊销"
-            : row.expires <= Date.now()
-              ? "已过期"
-              : "有效";
-          return (
-            "<tr><td>#" +
-            row.id +
-            "</td><td>" +
-            timestamp(row.created) +
-            "</td><td>" +
-            timestamp(row.last_seen) +
-            "</td><td>" +
-            timestamp(row.expires) +
-            "</td><td>" +
-            state +
-            "</td><td>" +
-            (state === "有效"
-              ? '<button data-id="' + row.id + '">吊销</button>'
-              : "—") +
-            "</td></tr>"
-          );
-        })
-        .join("") || '<tr><td colspan="6">暂无注册环境</td></tr>';
-  } catch {
-    $("summary").textContent = "读取失败，请稍后重试。";
-  }
-}
-$("records").onclick = async (e) => {
-  const id = Number(e.target.dataset.id);
-  if (!id || !confirm("确认吊销环境 #" + id + " 的上报凭证？该操作无法撤销。"))
-    return;
-  try {
-    const res = await post("revoke", { id });
-    if (res.status === 401) return lockScreen(false, "会话已过期。");
-    if (!res.ok) throw Error();
-    await devices(offset);
-  } catch {
-    alert("吊销失败，请刷新后重试。");
-  }
-};
-$("devices").onclick = () => devices(0);
-$("prev").onclick = () => devices(Math.max(0, offset - 50));
-$("next").onclick = () => devices(offset + 50);
-$("close").onclick = () => $("management").close();
-window.addEventListener("pageshow", checkSession);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && signedIn) checkSession();
-});
+load();

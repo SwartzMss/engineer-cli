@@ -54,7 +54,7 @@ engineer-cli --yes system auto-update check-only
 engineer-cli --yes system auto-update disable
 ```
 
-使用统计默认关闭，需要自行指定可信的接收服务。下面的示例连接本机服务。跨机器使用时换成 HTTPS 地址。所有设置变更去掉 `--yes` 可预览，`--dry-run` 优先。
+使用统计默认关闭。统一服务地址暂未内置，可用 --endpoint 指定，也可预设 ENGINEER_CLI_TELEMETRY_ENDPOINT 后省略该参数。支持 HTTPS 和可信内网 HTTP。HTTP 会明文传输凭证，限受控网络使用。所有设置变更去掉 `--yes` 可预览，`--dry-run` 优先。
 
 ```sh
 engineer-cli system telemetry status
@@ -70,14 +70,14 @@ engineer-cli --yes system telemetry disable
 
 ### 浏览器统计后台
 
-在接收服务所在机器使用 Node.js 24+。先按[接收服务说明](docs/usage-telemetry.md)启动服务，再从仓库根目录另开一个终端，使用相同的 USAGE_DB 执行以下命令。
+在服务器使用 Node.js 24+，按[部署说明](docs/usage-telemetry.md)配置持久的 USAGE_SECRET、数据库和监听地址。从仓库根目录同时启动接收端与后台，所有 CLI 指向同一接收地址。
 
 ```sh
 npm run build:server
-npm run start:dashboard
+npm run start:services
 ```
 
-打开 [本机统计后台](http://127.0.0.1:8788/)。页面每分钟刷新，支持近 7、30、90 个 UTC 日，含当日。示例模式只使用内存数据。后台默认监听 127.0.0.1，可用 DASHBOARD_PORT 修改端口。首次使用从运行后台的用户主目录读取 `.engineer-cli/admin-setup-8788.txt` 中的一次性初始化码，在浏览器为 admin 设置至少 12 个字符的密码。端口变更时文件名跟随端口。登录后可在「环境管理」查看注册和吊销凭证。管理员会话有效期 8 小时，退出或重启后台会使相应会话失效。请勿将后台端口转发到公网。
+打开 [本机统计后台](http://127.0.0.1:8788/)。页面每分钟刷新，支持近 7、30、90 个 UTC 日，含当日。示例模式只使用内存数据。后台默认监听 127.0.0.1，可用 DASHBOARD_PORT 修改端口。看板只读，无需登录。能访问该地址的浏览器均可查看汇总统计，无法查看单个环境或更改上报设置。请勿将后台端口转发到公网。
 
 [增长分析](http://127.0.0.1:8788/#growth) 对比最近两个完整的 7 天或 30 天周期，预留一个完整 UTC 日等待上报。可查看新增、活跃、累计环境、命令增减和次日及第 7 日留存。首次活跃和累计数只覆盖现存 90 天历史。
 

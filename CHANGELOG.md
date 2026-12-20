@@ -2,7 +2,9 @@
 
 ## 未发布
 
-- 使用统计改为按环境自动注册和 Bearer 鉴权。新接收端拒绝旧客户端的无凭证上报，请同步升级。后台首次启动需设置 admin 密码，原 /stats 与 /growth 接口停用，改用登录后的 /admin/stats 和 /admin/growth。
+- 多个 CLI 可通过可信内网 HTTP 向同一服务上报。新增 npm run start:services 同时启动接收端和后台。启用时可从 ENGINEER_CLI_TELEMETRY_ENDPOINT 读取地址，未设置时仍需 --endpoint。先升级服务端再升级 CLI。持有恢复凭证的环境过期后显示 recovery_pending，下次推送自动换发 Token。
+
+- 使用统计改为按环境自动注册和 Bearer 鉴权。新接收端拒绝旧客户端的无凭证上报，请同步升级。统计看板改为只读，概览与增长分析无需登录。移除管理员账号、环境管理及 /admin 接口，读取汇总数据请改用 /stats 和 /growth。
 
 - 统计后台新增增长分析，可比较两个周期的活跃环境、首次活跃环境、命令增减和查看次日及第 7 日留存，无需更改 CLI 配置。
 

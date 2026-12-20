@@ -34,8 +34,7 @@ test(
     );
     assert.equal(report.platforms[0].calls, 11);
     assert.equal(report.versions[0].calls, 11);
-    const setup = { code: "temporary-fixture-code", used: () => {} };
-    const server = dashboard(db, setup);
+    const server = dashboard(db);
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => {
       server.close();
@@ -44,67 +43,49 @@ test(
     });
     const url = "http://127.0.0.1:" + server.address().port;
     assert.equal((await fetch(url)).status, 200);
+    for (const path of ["/stats", "/growth", "/stats?demo=1"]) {
+      const response = await fetch(url + path);
+      assert.equal(response.status, 200);
+      const report = await response.json();
+      assert.ok(report.total && report.trend);
+      assert.doesNotMatch(
+        JSON.stringify(report),
+        /"environment"|"token_hash"|"last_seen"/,
+      );
+    }
+    assert.equal((await fetch(url + "/stats", { method: "POST" })).status, 405);
     for (const path of [
-      "/stats",
-      "/growth",
+      "/admin",
+      "/admin/session",
+      "/admin/installations",
       "/admin/stats",
       "/admin/growth?demo=1",
-      "/admin/installations",
     ])
-      assert.equal((await fetch(url + path)).status, 401);
-    let cookie = "";
-    const post = (path, data, origin = url) =>
-      fetch(url + "/admin/" + path, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin,
-          cookie,
-          "x-engineer-dashboard": "1",
-        },
-        body: JSON.stringify(data),
-      });
-    const input = {
-      username: "admin",
-      password: "temporary-test-password",
-      setup: setup.code,
-    };
+      assert.equal((await fetch(url + path)).status, 404);
+    for (const route of ["login", "logout", "pause", "resume", "revoke"])
+      assert.equal(
+        (await fetch(url + "/admin/" + route, { method: "POST" })).status,
+        405,
+      );
+    for (const path of ["/", "/app.js"]) {
+      const response = await fetch(url + path);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.has("set-cookie"), false);
+      assert.doesNotMatch(
+        await response.text(),
+        /\/admin|环境管理|管理员登录|checkSession|<dialog/,
+      );
+    }
     assert.equal(
-      (await post("login", { ...input, setup: "invalid" })).status,
-      401,
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM sqlite_master WHERE name IN ('administrator','installations')",
+        )
+        .get().n,
+      0,
     );
-    const login = await post("login", input);
-    assert.equal(login.status, 204);
-    assert.match(login.headers.get("set-cookie"), /HttpOnly; SameSite=Strict/);
-    cookie = login.headers.get("set-cookie").split(";")[0];
-    const get = (path) =>
-      fetch(url + "/admin/" + path, { headers: { cookie } });
-    assert.equal((await get("stats?days=5")).status, 400);
-    assert.equal((await get("stats")).status, 200);
-    db.exec(
-      "INSERT INTO installations(environment,token_hash,created,expires) VALUES('test','hash',1,9999999999999)",
-    );
-    const list = await (await get("installations")).json();
-    assert.equal(list.stats.valid, 1);
-    assert.equal(list.rows[0].token_hash, undefined);
-    assert.equal(
-      (await post("revoke", { id: 1 }, "http://invalid.local")).status,
-      403,
-    );
-    assert.equal((await post("revoke", { id: 1 })).status, 204);
-    assert.equal((await (await get("installations")).json()).stats.revoked, 1);
-    const sample = await (await get("stats?days=30&demo=1")).json();
-    assert.equal((await post("logout", {})).status, 204);
-    assert.equal((await get("stats")).status, 401);
-    assert.equal(
-      (await post("login", { ...input, password: "wrong-password" })).status,
-      401,
-    );
-    assert.equal(
-      (await post("login", { username: "admin", password: input.password }))
-        .status,
-      204,
-    );
+    assert.equal((await fetch(url + "/stats?days=5")).status, 400);
+    const sample = await (await fetch(url + "/stats?days=30&demo=1")).json();
     assert.ok(sample.demo && sample.total.active > 0);
     assert.equal(
       db.prepare("SELECT count(*) AS n FROM daily_usage").get().n,

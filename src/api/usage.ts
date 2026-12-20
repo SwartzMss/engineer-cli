@@ -56,6 +56,7 @@ export const registration = z.strictObject({
 });
 const credentials = z.strictObject({
   token: tokenSchema,
+  recovery: tokenSchema.optional(),
   expires: z.number().int().positive(),
   installation: z.number().int().positive(),
 });
@@ -64,14 +65,23 @@ export async function authorize(
   id: string,
   nonce: string,
   token?: string,
+  recover = false,
 ) {
-  const url = new URL(token ? "/v1/token/refresh" : "/v1/register", target);
+  const url = new URL(
+    recover
+      ? "/v1/token/recover"
+      : token
+        ? "/v1/token/refresh"
+        : "/v1/register",
+    target,
+  );
   const response = await fetch(url, {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(2000),
     headers: {
       "content-type": "application/json",
+      "x-engineer-recovery": "1",
       ...(token ? { authorization: "Bearer " + token } : {}),
     },
     body: JSON.stringify(

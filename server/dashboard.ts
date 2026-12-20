@@ -1,4 +1,3 @@
-import { admin } from "./admin.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -105,15 +104,18 @@ function examples() {
 
 export function dashboard(
   db: DatabaseSync,
-  setup?: Parameters<typeof admin>[1],
+  config?: {
+    origin: URL;
+    endpoint: string | null;
+    endpointRequiresEnv?: boolean;
+  },
 ) {
-  const handle = admin(db, setup);
   const assets = new Map([
     ["/", "index.html"],
     ["/app.js", "app.js"],
     ["/style.css", "style.css"],
   ]);
-  return createServer({ requestTimeout: 10000 }, async (req, res) => {
+  return createServer({ requestTimeout: 10000 }, (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
@@ -121,22 +123,20 @@ export function dashboard(
       "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     );
     if (
-      req.headers.host !== "127.0.0.1:" + req.socket.localPort ||
+      req.headers.host !==
+        (config?.origin.host ?? "127.0.0.1:" + req.socket.localPort) ||
+      (req.headers.origin &&
+        req.headers.origin !==
+          (config?.origin.origin ?? "http://" + req.headers.host)) ||
       (req.headers["sec-fetch-site"] === "cross-site" && req.url !== "/")
     )
       return res.writeHead(403).end();
     try {
       const url = new URL(req.url!, "http://localhost");
-      if (url.pathname === "/stats" || url.pathname === "/growth")
-        return res.writeHead(401).end();
-      if (
-        url.pathname.startsWith("/admin/") &&
-        (await handle(req, res, url.pathname))
-      )
-        return;
       if (req.method !== "GET") return res.writeHead(405).end();
-      if (url.pathname === "/admin/stats" || url.pathname === "/admin/growth") {
-        const compare = url.pathname === "/admin/growth";
+      const report = url.pathname;
+      if (report === "/stats" || report === "/growth") {
+        const compare = report === "/growth";
         const days = Number(url.searchParams.get("days") ?? 30);
         if (!(compare ? [7, 30] : [7, 30, 90]).includes(days))
           return res.writeHead(400).end();
@@ -145,6 +145,8 @@ export function dashboard(
         try {
           const response = JSON.stringify({
             demo,
+            endpoint: config?.endpoint ?? null,
+            endpointRequiresEnv: config?.endpointRequiresEnv ?? false,
             ...(compare ? growth(source, days) : summarize(source, days)),
           });
           return res

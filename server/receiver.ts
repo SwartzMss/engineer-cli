@@ -1,13 +1,24 @@
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { body, digest, installations, json, limiter } from "./security.js";
+import {
+  body,
+  digest,
+  installations,
+  json,
+  limiter,
+  randomSecret,
+} from "./security.js";
 import { registration, maxBytes, usage, type Usage } from "../src/api/usage.js";
 
 const day = 86_400_000;
 const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-export function receiver(file: string, secret: string) {
+export function receiver(
+  file: string,
+  secret: string,
+  limits: { registrations?: number; requests?: number } = {},
+) {
   if (secret.length < 32)
     throw new Error(
       "Set USAGE_SECRET to a persistent random secret of at least 32 characters.",
@@ -22,11 +33,16 @@ export function receiver(file: string, secret: string) {
       effect TEXT, count INTEGER, PRIMARY KEY(day,environment,version,platform,command,result,effect));
     CREATE INDEX IF NOT EXISTS receipt_age ON receipts(received);`);
   installations(db);
-  const registerLimit = limiter(10, 60000);
-  const tokenLimit = limiter(30, 60000);
+  const registerLimit = limiter(limits.registrations ?? 60, 60000);
+  const tokenLimit = limiter(limits.requests ?? 30, 60000);
   const lifetime = 90 * day;
   const environment = (id: string) =>
     createHmac("sha256", secret).update(id).digest("hex");
+  // A separate recovery credential is only valid for reissuing the same installation's access token.
+  const recovery = (id: string) =>
+    createHmac("sha256", secret)
+      .update("recovery:v1:" + id)
+      .digest("base64url");
   const receipt = db.prepare("INSERT OR IGNORE INTO receipts VALUES(?,?,?)");
   const increment = db.prepare(`INSERT INTO daily_usage VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT DO UPDATE SET count=count+excluded.count`);
@@ -83,7 +99,12 @@ export function receiver(file: string, secret: string) {
     const route = req.url;
     if (
       !route ||
-      !["/v1/register", "/v1/token/refresh", "/v1/usage"].includes(route)
+      ![
+        "/v1/register",
+        "/v1/token/refresh",
+        "/v1/token/recover",
+        "/v1/usage",
+      ].includes(route)
     )
       return res.writeHead(404).end();
     if (req.method === "GET" && route === "/v1/usage") {
@@ -103,6 +124,10 @@ export function receiver(file: string, secret: string) {
       return res.writeHead(405, { Allow: "GET, POST" }).end();
     try {
       res.setHeader("Cache-Control", "no-store");
+      const extra = (id: string) =>
+        req.headers["x-engineer-recovery"] === "1"
+          ? { recovery: recovery(id) }
+          : {};
       const registering = route === "/v1/register";
       if (
         registering &&
@@ -136,16 +161,45 @@ export function receiver(file: string, secret: string) {
         if (row.revoked !== null) return res.writeHead(403).end();
         if (row.token_hash !== hash || Number(row.expires) <= now)
           return res.writeHead(409).end();
-        return json(res, { token, expires: row.expires, installation: row.id });
+        return json(res, {
+          token,
+          expires: row.expires,
+          installation: row.id,
+          ...extra(id),
+        });
+      }
+      if (route === "/v1/token/recover") {
+        const input = registration
+          .pick({ environment_id: true })
+          .safeParse(raw);
+        if (!input.success) return res.writeHead(400).end();
+        const id = environment(input.data.environment_id);
+        if (!timingSafeEqual(Buffer.from(recovery(id)), Buffer.from(bearer!)))
+          return res.writeHead(401).end();
+        if (!tokenLimit(id, res)) return;
+        const token = randomSecret();
+        const expires = now + lifetime;
+        const row = db
+          .prepare(
+            "UPDATE installations SET token_hash=?,expires=? WHERE environment=? AND revoked IS NULL RETURNING id",
+          )
+          .get(digest(token), expires, id);
+        if (!row) return res.writeHead(403).end();
+        return json(res, {
+          token,
+          expires,
+          installation: row.id,
+          ...extra(id),
+        });
       }
       const record = db
         .prepare(
           "SELECT id,environment,expires,revoked FROM installations WHERE token_hash=?",
         )
         .get(digest(bearer!));
-      if (!record || Number(record.expires) <= now)
-        return res.writeHead(401).end();
+      if (!record) return res.writeHead(401).end();
       if (record.revoked !== null) return res.writeHead(403).end();
+      if (Number(record.expires) <= now) return res.writeHead(401).end();
       const id = String(record.environment);
       if (!tokenLimit(id, res)) return;
       if (route === "/v1/token/refresh") {
@@ -155,10 +209,20 @@ export function receiver(file: string, secret: string) {
         if (!input.success || environment(input.data.environment_id) !== id)
           return res.writeHead(403).end();
         const expires = now + lifetime;
-        db.prepare(
-          "UPDATE installations SET expires=? WHERE environment=? AND revoked IS NULL",
-        ).run(expires, id);
-        return json(res, { token: bearer, expires, installation: record.id });
+        if (
+          !db
+            .prepare(
+              "UPDATE installations SET expires=? WHERE environment=? AND token_hash=? AND revoked IS NULL",
+            )
+            .run(expires, id, digest(bearer!)).changes
+        )
+          return res.writeHead(403).end();
+        return json(res, {
+          token: bearer,
+          expires,
+          installation: record.id,
+          ...extra(id),
+        });
       }
       const parsed = usage.safeParse(raw);
       if (!parsed.success) return res.writeHead(400).end();

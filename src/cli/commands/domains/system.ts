@@ -52,7 +52,7 @@ export function registerDomain(program: Command): void {
         : change === "enable" ? feature === "telemetry" ? "Register this environment and send authenticated usage summaries." : "Install newer releases automatically."
         : feature === "telemetry" ? "Stop collection and erase local counters." : "Stop automatic checks and installation.");
       if (feature === "telemetry" && change === "enable")
-        action.requiredOption("--endpoint <url>", "HTTPS receiver at /v1/usage, or HTTP on 127.0.0.1.");
+        action.option("--endpoint <url>", "HTTPS or internal HTTP /v1/usage URL (default: ENGINEER_CLI_TELEMETRY_ENDPOINT).");
       setCommandMetadata(action, { name: "system " + feature + " " + change, access: "write", writePolicy: "confirm" });
       attachWriteCommandAction(action, async () =>
         (await import("../../handlers/system/settings.js")).operation(feature, change, action.opts().endpoint));

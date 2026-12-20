@@ -10,6 +10,7 @@ import {
   maxBytes,
   type Usage,
 } from "../api/usage.js";
+import { receiverUrl } from "../api/endpoint.js";
 import { CliError } from "../utils/errors.js";
 import { day, directory, locked, read, replace } from "./local-state.js";
 
@@ -29,30 +30,23 @@ const blocked = () =>
   process.env.DO_NOT_TRACK === "1" ||
   process.env.ENGINEER_CLI_TELEMETRY === "0";
 
+// Set this once the deployment address is known. Existing opt-ins stay pinned.
+const defaultEndpoint: string | undefined = undefined;
 function endpoint(value?: string) {
+  const configured =
+    process.env.ENGINEER_CLI_TELEMETRY_ENDPOINT || defaultEndpoint;
   try {
-    const url = new URL(value ?? "");
-    if (
-      (url.protocol === "https:" ||
-        (url.protocol === "http:" && url.hostname === "127.0.0.1")) &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      !url.hash &&
-      url.pathname === "/v1/usage"
-    )
-      return url.href;
+    return receiverUrl(value ?? configured ?? "", configured);
   } catch {
-    /* report a single configuration error */
+    throw new CliError(
+      "TELEMETRY_ENDPOINT_INVALID",
+      "Missing or invalid telemetry endpoint.",
+      {
+        hint: "Use --endpoint or ENGINEER_CLI_TELEMETRY_ENDPOINT with HTTPS or an internal HTTP address ending in /v1/usage.",
+        exitCode: 2,
+      },
+    );
   }
-  throw new CliError(
-    "TELEMETRY_ENDPOINT_INVALID",
-    "Expected an HTTPS receiver at /v1/usage.",
-    {
-      hint: "Use --endpoint https://your-host/v1/usage (HTTP only on 127.0.0.1).",
-      exitCode: 2,
-    },
-  );
 }
 
 function rows(db: Database, sql: string) {
@@ -86,10 +80,22 @@ function credential(db: Database) {
   db.run(
     "CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY,nonce TEXT,token TEXT,expires INTEGER,state TEXT,installation INTEGER)",
   );
-  return rows(db, "SELECT * FROM credentials")[0];
+  if (
+    !rows(db, "PRAGMA table_info(credentials)").some(
+      (column) => column.name === "recovery",
+    )
+  )
+    db.run("ALTER TABLE credentials ADD COLUMN recovery TEXT");
+  const auth = rows(db, "SELECT * FROM credentials")[0];
+  // Older preview builds could discard the access token while retaining recovery.
+  if (auth?.state === "paused") {
+    auth.state = auth.token || auth.recovery ? "registered" : "pending";
+    db.run("UPDATE credentials SET state=?", [auth.state]);
+  }
+  return auth;
 }
 
-async function authenticate(target: string, id: string) {
+async function authenticate(target: string, id: string, forceRecovery = false) {
   if (blocked()) return;
   const current = await edit((db) => {
     const config = rows(db, "SELECT id,endpoint FROM settings")[0];
@@ -109,14 +115,32 @@ async function authenticate(target: string, id: string) {
     current.state === "rejected"
   )
     return;
-  if (current.token && Number(current.expires) > Date.now() + 14 * day)
+  if (
+    !forceRecovery &&
+    current.token &&
+    current.recovery &&
+    Number(current.expires) > Date.now() + 14 * day
+  )
     return String(current.token);
-  const result = await authorize(
-    target,
-    id,
-    String(current.nonce),
-    current.token ? String(current.token) : undefined,
-  ).catch(() => "pending" as const);
+  const recover = Boolean(
+    current.recovery &&
+    (forceRecovery || !current.token || Number(current.expires) <= Date.now()),
+  );
+  const request = (recovering: boolean) =>
+    authorize(
+      target,
+      id,
+      String(current.nonce),
+      recovering
+        ? String(current.recovery)
+        : current.token
+          ? String(current.token)
+          : undefined,
+      recovering,
+    ).catch(() => "pending" as const);
+  let result = await request(recover);
+  if (!recover && result === "rejected" && current.recovery)
+    result = await request(true);
   return edit((db) => {
     const saved = credential(db);
     if (
@@ -127,14 +151,20 @@ async function authenticate(target: string, id: string) {
       return;
     if (typeof result === "string") {
       if (result !== "pending")
-        db.run("UPDATE credentials SET state=?,token=NULL,nonce=NULL", [
-          result,
-        ]);
+        db.run(
+          "UPDATE credentials SET state=?,token=NULL,nonce=NULL,recovery=NULL",
+          [result],
+        );
       return;
     }
     db.run(
-      "UPDATE credentials SET token=?,expires=?,installation=?,nonce=NULL,state='registered'",
-      [result.token, result.expires, result.installation],
+      "UPDATE credentials SET token=?,expires=?,installation=?,recovery=coalesce(?,recovery),nonce=NULL,state='registered'",
+      [
+        result.token,
+        result.expires,
+        result.installation,
+        result.recovery ?? null,
+      ],
     );
     return result.token;
   });
@@ -153,8 +183,11 @@ export async function status() {
     )[0]!.total;
     const auth = credential(db);
     const registration =
-      auth?.state === "registered" && Number(auth.expires) <= Date.now()
-        ? "expired"
+      auth?.state === "registered" &&
+      (!auth.token || Number(auth.expires) <= Date.now())
+        ? auth.recovery
+          ? "recovery_pending"
+          : "expired"
         : (auth?.state ?? "pending");
     const reason = blocked()
       ? "environment"
@@ -219,6 +252,7 @@ export async function configure(
     enabled: true,
     ...(commit ? { registration: (await status()).registration } : {}),
     endpoint: target,
+    transport: target.startsWith("http:") ? "HTTP (unencrypted)" : "HTTPS",
     fields:
       "random ID, UTC day, platform, CLI version, command, result, effect, count",
     send: "register on enable, report after upgrade or every 24h on use",
@@ -238,7 +272,9 @@ function disabled(db: Database) {
   return (
     auth?.state === "revoked" ||
     auth?.state === "rejected" ||
-    (auth?.state === "registered" && Number(auth.expires) <= Date.now())
+    (auth?.state === "registered" &&
+      !auth.recovery &&
+      Number(auth.expires) <= Date.now())
   );
 }
 export async function record(sample: Sample, now = Date.now()) {
@@ -309,7 +345,10 @@ function claim(db: Database, upgraded: boolean, now: number) {
   }
   if (!payload.batches.length) return;
   db.run("UPDATE settings SET attempt=?, lease=?", [now, now + 30000]);
-  return { target: endpoint(String(state.endpoint)), payload };
+  return {
+    target: receiverUrl(String(state.endpoint), String(state.endpoint)),
+    payload,
+  };
 }
 
 export async function flush(upgraded: boolean, now = Date.now()) {
@@ -322,14 +361,22 @@ export async function flush(upgraded: boolean, now = Date.now()) {
     const token = await authenticate(target, payload.environment_id);
     if (token && !blocked() && (await read(path)))
       code = await deliver(target, payload, token);
+    if (code === 401) {
+      // Do not discard the pending batch when the server clock is ahead.
+      code = 0;
+      const renewed = await authenticate(target, payload.environment_id, true);
+      if (renewed && !blocked() && (await read(path)))
+        code = await deliver(target, payload, renewed);
+    }
   } finally {
     await edit((db) => {
       if (rows(db, "SELECT id FROM settings")[0]?.id !== payload.environment_id)
         return;
       if (code === 401 || code === 403)
-        db.run("UPDATE credentials SET state=?,token=NULL,nonce=NULL", [
-          code === 403 ? "revoked" : "rejected",
-        ]);
+        db.run(
+          "UPDATE credentials SET state=?,token=NULL,nonce=NULL,recovery=NULL",
+          [code === 403 ? "revoked" : "rejected"],
+        );
       if (code === 204) {
         for (const batch of payload.batches)
           db.run("DELETE FROM counts WHERE batch=?", [batch.batch_id]);

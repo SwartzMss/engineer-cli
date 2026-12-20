@@ -17,9 +17,7 @@
               <path d="m4 5 7 7-7 7M13 19h8" /></svg></span
           >engineer-cli
         </div>
-        <div class="right" id="actions" hidden>
-          <button id="devices">环境管理</button
-          ><button id="logout">退出登录</button>
+        <div class="right" id="actions">
           <span id="sync" role="status">正在连接</span
           ><button id="refresh" title="刷新数据" aria-label="刷新数据">
             <svg viewBox="0 0 24 24">
@@ -29,70 +27,7 @@
         </div>
       </div>
     </header>
-    <section id="login" hidden>
-      <h1 id="login-title">管理员登录</h1>
-      <p id="login-help"></p>
-      <form id="credentials" method="post">
-        <label
-          >管理员账号<input
-            id="user"
-            autocomplete="username"
-            value="admin"
-            readonly
-        /></label>
-        <label id="setup-field" hidden
-          >一次性初始化码<input
-            id="setup"
-            type="password"
-            autocomplete="off"
-            maxlength="100"
-        /></label>
-        <label
-          >密码<input
-            id="password"
-            type="password"
-            autocomplete="current-password"
-            minlength="12"
-            maxlength="256"
-            required
-            placeholder="至少 12 个字符"
-        /></label>
-        <label id="repeat-field" hidden
-          >确认密码<input
-            id="repeat"
-            type="password"
-            autocomplete="new-password"
-        /></label>
-        <p role="alert" id="message"></p>
-        <button type="submit" id="submit">登录</button>
-      </form>
-    </section>
-    <dialog id="management">
-      <div class="section-head">
-        <h2>注册环境</h2>
-        <button id="close">关闭</button>
-      </div>
-      <p id="summary"></p>
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>编号</th>
-              <th>注册时间</th>
-              <th>最后上报</th>
-              <th>凭证到期</th>
-              <th>状态</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="records"></tbody>
-        </table>
-      </div>
-      <div class="pages">
-        <button id="prev">上一页</button><button id="next">下一页</button>
-      </div>
-    </dialog>
-    <main class="wrap" id="content" hidden>
+    <main class="wrap" id="content">
       <nav class="seg" id="views" aria-label="分析页面">
         <button data-view="stats" aria-pressed="true">使用概览</button
         ><button data-view="growth">增长分析</button>

@@ -27,6 +27,7 @@
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit",
     "build:server": "tsc -p server/tsconfig.json",
+    "start:services": "node server-dist/server/services.js",
     "start:server": "node server-dist/server/main.js",
     "test": "npm run build && npm run build:server && node --test",
     "check": "npm run typecheck && npm test",
