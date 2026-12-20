@@ -45,7 +45,7 @@ engineer-cli 提供本地运行状态、npm 自更新和 TRAE Skill 管理。CLI
 
 ## Agent 性能与可观测性
 
-Agent 调用效率、任务级 Trace、聚合命令、并行请求、缓存及分阶段验收方案见[Agent 调用效率与性能可观测性设计](agent-performance-observability.md)。该文档是待验证的设计提案，不代表相关能力已经实现。
+现有使用统计按日汇总命令次数。[Agent 调用效率与性能可观测性提案](agent-performance-observability.md)计划在本地按任务分析单次调用耗时，独立于现有统计开关和上报协议。任务级追踪、聚合命令和缓存优化仍处于设计阶段。
 
 ## 验证
 
