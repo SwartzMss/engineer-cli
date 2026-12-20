@@ -64,10 +64,12 @@ trigger 描述本次请求的触发原因，重发时允许改变。批次内容
 ## 注册和后台鉴权
 
 - 开启统计时，CLI 向同源 POST /v1/register 提交随机环境 UUID 和 32 字节随机注册值。首次响应丢失时可用相同注册值恢复凭证。服务端用独立用途的 HMAC 派生 32 字节 Token，只存 Token 哈希及环境摘要。客户端收到后清除注册值，将 Token 存入本地 SQLite，依靠操作系统账户权限保护。不要记录请求体、Authorization 或 Cookie。
-- POST /v1/usage 和 POST /v1/token/refresh 需要与环境匹配的 Bearer Token。有效期 90 天，剩余 14 天内在下次推送前续期。服务端拒绝过期或无效凭证（401）、环境不匹配和已吊销凭证（403）。已启用的旧配置会在首次推送时补注册。新客户端通过 X-Engineer-Recovery: 1 在注册或续期时领取独立的长期恢复凭证，存入同一本地数据库。过期后显示 recovery_pending，下次推送使用恢复凭证调用 POST /v1/token/recover 换发 Token，保留原环境编号，旧 Token 失效。吊销同时禁止恢复。旧客户端升级后会在下次推送时用有效 Token 补领恢复凭证。已过期且没有恢复凭证时停止采集，需要手动关闭再开启，原待发数据会被清除。停用统计只清除本机凭证和计数，服务端可独立吊销。
+- POST /v1/usage 和 POST /v1/token/refresh 需要与环境匹配的 Bearer Token。有效期 90 天，剩余 14 天内在下次推送前续期。服务端拒绝过期或无效凭证（401）、环境不匹配和已吊销凭证（403）。已启用的旧配置会在首次推送时补注册。新客户端通过 X-Engineer-Recovery: 1 在注册或续期时领取独立的长期恢复凭证，存入同一本地数据库。过期后显示 recovery_pending，下次推送使用恢复凭证调用 POST /v1/token/recover 换发 Token，保留原环境编号，旧 Token 失效。管理员停用期间上报、注册、续期和恢复均返回 423。旧客户端升级后会在下次推送时用有效 Token 补领恢复凭证。已过期且没有恢复凭证时停止采集，需要手动关闭再开启，原待发数据会被清除。用户主动执行 system telemetry disable 会清除本机身份和计数，之后无法自动恢复。
 - 每分钟每个直连地址默认最多注册 60 次（USAGE_REGISTER_RPM），每个环境默认最多调用 30 次（USAGE_TOKEN_RPM），后台登录每分钟共 6 次，超限返回 429。限流状态在进程内。反向代理后的客户端共享代理地址限额，网关应另外实施限流。公开注册不能证明客户端来自官方发行包，重新注册新的环境仍有可能。
 - 能访问后台的浏览器通过 GET /stats 和 /growth 可免登录读取聚合数据，不能查看单个环境或操作凭证。首次进入环境管理时用当前系统用户主目录下的 .engineer-cli/admin-setup-8788.txt 完成密码设置，成功后删除文件。密码以加盐 scrypt 摘要保存。POST /admin/login 签发 8 小时 HttpOnly、SameSite=Strict 的会话 Cookie。写请求需同源并含 X-Engineer-Dashboard: 1。POST /admin/logout 注销会话。重启后台后需要重新登录。
-- 登录后通过 GET /admin/installations 查看环境编号、状态及注册和上报时间，管理员通过 POST /admin/revoke 吊销指定编号。吊销不可撤销，客户端在下次联系接收端时获知。注册记录和吊销记录不随 90 天明细自动删除。GET /admin/stats 和 /admin/growth 需要有效管理员会话。
+- 登录后通过 GET /admin/installations 查看环境编号、状态及注册和上报时间，管理员通过 POST /admin/pause 和 POST /admin/resume 提交环境编号 id，停用或恢复统计。旧版 /admin/revoke 已移除，以前永久吊销的环境不允许恢复。注册记录不随 90 天明细自动删除。GET /admin/stats 和 /admin/growth 需要有效管理员会话。
+- 停用后接收端立即拒收该环境的上报。客户端在下次联系时获知，status 显示 registration=paused、active=false。此时丢弃所有本地待发计数（含尚未送达的早期数据），停止采集，保留环境编号和恢复凭证。已入库历史不变。若停用和恢复均发生在客户端离线期间，客户端可能没有收到停用通知。
+- 已获知停用的 CLI 每满 24 小时随下一次业务调用检查一次，无常驻任务。检查仅携带环境 ID 和恢复凭证，不发命令数据，网络失败后等下一周期重试。管理员恢复后，检查成功时换发新 Token，沿用原环境编号，从后续命令开始重新计数。旧客户端需升级才能使用此机制。
 - 先备份数据库，先升级接收端，再升级 CLI。两端启动时自动建表。接收端的 USAGE_SECRET 需要持久保存，同一实例重启时复用，变更会导致旧凭证无法关联到原环境。
 
 ## 启动接收服务

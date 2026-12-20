@@ -8,8 +8,16 @@ export const randomSecret = () => randomBytes(32).toString("base64url");
 export function installations(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS installations(
     id INTEGER PRIMARY KEY, environment TEXT UNIQUE NOT NULL, token_hash TEXT UNIQUE NOT NULL,
-    created INTEGER NOT NULL, expires INTEGER NOT NULL, last_seen INTEGER, revoked INTEGER
+    created INTEGER NOT NULL, expires INTEGER NOT NULL, last_seen INTEGER, revoked INTEGER, paused INTEGER
   )`);
+  // Keep historical revocations permanent when upgrading an existing database.
+  if (
+    !db
+      .prepare("PRAGMA table_info(installations)")
+      .all()
+      .some((column) => column.name === "paused")
+  )
+    db.exec("ALTER TABLE installations ADD COLUMN paused INTEGER");
 }
 
 // Per-process fixed windows with a bounded number of distinct client keys.

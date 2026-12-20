@@ -137,7 +137,10 @@ export function admin(
       res.writeHead(204, { "Set-Cookie": cookieHeader("", 0) }).end();
       return true;
     }
-    if (req.method === "POST" && path === "/admin/revoke") {
+    if (
+      req.method === "POST" &&
+      (path === "/admin/pause" || path === "/admin/resume")
+    ) {
       const input = z
         .strictObject({ id: z.number().int().positive() })
         .safeParse(await body(req, res, 512));
@@ -146,11 +149,14 @@ export function admin(
         res.writeHead(400).end();
         return true;
       }
+      const pause = path === "/admin/pause";
       const result = db
         .prepare(
-          "UPDATE installations SET revoked=? WHERE id=? AND revoked IS NULL",
+          pause
+            ? "UPDATE installations SET paused=? WHERE id=? AND revoked IS NULL AND paused IS NULL"
+            : "UPDATE installations SET paused=NULL WHERE id=? AND revoked IS NULL AND paused IS NOT NULL",
         )
-        .run(now, input.data.id);
+        .run(...(pause ? [now, input.data.id] : [input.data.id]));
       res.writeHead(result.changes ? 204 : 404).end();
       return true;
     }
@@ -164,14 +170,14 @@ export function admin(
       }
       const stats = db
         .prepare(
-          `SELECT count(*) AS total,count(revoked) AS revoked,
-        count(CASE WHEN revoked IS NULL AND expires>? THEN 1 END) AS valid,
+          `SELECT count(*) AS total,count(revoked) AS revoked,count(paused) AS paused,
+        count(CASE WHEN revoked IS NULL AND paused IS NULL AND expires>? THEN 1 END) AS valid,
         count(CASE WHEN created>=? THEN 1 END) AS today FROM installations`,
         )
         .get(now, Math.floor(now / 86400000) * 86400000);
       const rows = db
         .prepare(
-          "SELECT id,created,last_seen,expires,revoked FROM installations ORDER BY id DESC LIMIT 50 OFFSET ?",
+          "SELECT id,created,last_seen,expires,revoked,paused FROM installations ORDER BY id DESC LIMIT 50 OFFSET ?",
         )
         .all(offset);
       json(res, { stats, rows });

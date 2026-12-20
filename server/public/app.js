@@ -462,7 +462,7 @@ function lockScreen(first, message = "", port = location.port) {
     ? "请从运行后台的用户主目录打开 .engineer-cli/admin-setup-" +
       port +
       ".txt，复制初始化码。设置成功后该文件会自动删除。"
-    : "登录后可查看注册环境和吊销上报凭证。";
+    : "登录后可查看注册环境，停用或恢复统计上报。";
   $("submit").textContent = first ? "设置密码并登录" : "登录";
   $("message").textContent = message;
 }
@@ -555,8 +555,7 @@ async function devices(page) {
       stats.today +
       "（UTC）　有效 " +
       stats.valid +
-      "　已吊销 " +
-      stats.revoked;
+      "　已停用 " + stats.paused + (stats.revoked ? "　历史吊销 " + stats.revoked : "");
     $("prev").disabled = page === 0;
     $("next").disabled = page + 50 >= stats.total;
     $("records").innerHTML =
@@ -564,6 +563,7 @@ async function devices(page) {
         .map((row) => {
           const state = row.revoked
             ? "已吊销"
+            : row.paused ? "已停用"
             : row.expires <= Date.now()
               ? "已过期"
               : "有效";
@@ -579,9 +579,9 @@ async function devices(page) {
             "</td><td>" +
             state +
             "</td><td>" +
-            (!row.revoked
-              ? '<button data-id="' + row.id + '">吊销</button>'
-              : "—") +
+            (row.revoked ? "—" :
+              '<button data-id="' + row.id + '" data-action="' +
+              (row.paused ? 'resume">恢复' : 'pause">停用') + '</button>') +
             "</td></tr>"
           );
         })
@@ -592,15 +592,19 @@ async function devices(page) {
 }
 $("records").onclick = async (e) => {
   const id = Number(e.target.dataset.id);
-  if (!id || !confirm("确认吊销环境 #" + id + " 的上报凭证？该操作无法撤销。"))
-    return;
+  const action = e.target.dataset.action;
+  if (!id || !["pause", "resume"].includes(action)) return;
+  const message = action === "pause"
+    ? "停用环境 #" + id + " 的统计？客户端收到通知后会清空待发计数，历史统计保留。"
+    : "恢复环境 #" + id + " 的统计？客户端将在下次检查时恢复，每 24 小时最多检查一次。";
+  if (!confirm(message)) return;
   try {
-    const res = await post("revoke", { id });
+    const res = await post(action, { id });
     if (res.status === 401) return lockScreen(false, "会话已过期。");
     if (!res.ok) throw Error();
     await devices(offset);
   } catch {
-    alert("吊销失败，请刷新后重试。");
+    alert("操作失败，请刷新后重试。");
   }
 };
 $("devices").onclick = () => checkSession(true);

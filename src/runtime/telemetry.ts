@@ -89,8 +89,14 @@ function credential(db: Database) {
   return rows(db, "SELECT * FROM credentials")[0];
 }
 
-async function authenticate(target: string, id: string, forceRecovery = false) {
+async function authenticate(
+  target: string,
+  id: string,
+  mode: "normal" | "recover" | "check" = "normal",
+) {
   if (blocked()) return;
+  const checkPaused = mode === "check";
+  const forceRecovery = mode !== "normal";
   const current = await edit((db) => {
     const config = rows(db, "SELECT id,endpoint FROM settings")[0];
     if (config?.id !== id || config.endpoint !== target) return;
@@ -105,6 +111,7 @@ async function authenticate(target: string, id: string, forceRecovery = false) {
   if (
     !current ||
     current.id !== id ||
+    (current.state === "paused") !== checkPaused ||
     current.state === "revoked" ||
     current.state === "rejected"
   )
@@ -139,12 +146,14 @@ async function authenticate(target: string, id: string, forceRecovery = false) {
     const saved = credential(db);
     if (
       saved?.id !== id ||
+      (saved.state === "paused") !== checkPaused ||
       saved.state === "revoked" ||
       saved.state === "rejected"
     )
       return;
     if (typeof result === "string") {
-      if (result !== "pending")
+      if (result === "paused") pause(db);
+      else if (result !== "pending")
         db.run(
           "UPDATE credentials SET state=?,token=NULL,nonce=NULL,recovery=NULL",
           [result],
@@ -184,7 +193,8 @@ export async function status() {
         : (auth?.state ?? "pending");
     const reason = blocked()
       ? "environment"
-      : registration === "revoked" ||
+      : registration === "paused" ||
+          registration === "revoked" ||
           registration === "rejected" ||
           registration === "expired"
         ? registration
@@ -260,8 +270,16 @@ export interface Sample {
   effect: "changed" | "unchanged" | "na";
 }
 
-function disabled(db: Database) {
-  const auth = credential(db);
+function pause(db: Database) {
+  // Discard unsent counts so activity before notice cannot leak through on resume.
+  db.run("DELETE FROM counts");
+  db.run(
+    "UPDATE credentials SET state='paused',token=CASE WHEN recovery IS NULL THEN token ELSE NULL END",
+  );
+  db.run("UPDATE settings SET attempt=?,lease=NULL", [Date.now()]);
+}
+
+function disabled(auth: ReturnType<typeof credential>) {
   return (
     auth?.state === "revoked" ||
     auth?.state === "rejected" ||
@@ -273,7 +291,13 @@ function disabled(db: Database) {
 export async function record(sample: Sample, now = Date.now()) {
   if (blocked() || !command.safeParse(sample.name).success) return;
   return edit((db) => {
-    if (disabled(db)) return false;
+    const auth = credential(db);
+    if (auth?.state === "paused")
+      return (
+        now - Number(rows(db, "SELECT attempt FROM settings")[0]?.attempt) >=
+        day
+      );
+    if (disabled(auth)) return false;
     db.run("DELETE FROM counts WHERE day < ?", [date(now - 89 * day)]);
     db.run("UPDATE settings SET started = coalesce(started,?)", [now]);
     db.run(
@@ -290,8 +314,18 @@ export async function record(sample: Sample, now = Date.now()) {
 }
 
 function claim(db: Database, upgraded: boolean, now: number) {
-  if (disabled(db)) return;
+  const auth = credential(db);
+  if (disabled(auth)) return;
   const state = rows(db, "SELECT * FROM settings")[0]!;
+  if (auth?.state === "paused") {
+    // Reserve the check under the same file lock, even on successful upgrades.
+    if (now - Number(state.attempt) < day || Number(state.lease) > now) return;
+    db.run("UPDATE settings SET attempt=?", [now]);
+    return {
+      target: receiverUrl(String(state.endpoint), String(state.endpoint)),
+      checkId: String(state.id),
+    };
+  }
   if (
     Number(state.lease) > now ||
     (!upgraded && now - Number(state.attempt ?? state.started) < day)
@@ -348,7 +382,12 @@ export async function flush(upgraded: boolean, now = Date.now()) {
   if (blocked()) return;
   const request = await edit((db) => claim(db, upgraded, now));
   if (!request) return;
+  if (request.checkId) {
+    await authenticate(request.target, request.checkId, "check");
+    return;
+  }
   const { target, payload } = request;
+  if (!payload) return;
   let code = 0;
   try {
     const token = await authenticate(target, payload.environment_id);
@@ -357,7 +396,7 @@ export async function flush(upgraded: boolean, now = Date.now()) {
     if (code === 401) {
       // Do not discard the pending batch when the server clock is ahead.
       code = 0;
-      const renewed = await authenticate(target, payload.environment_id, true);
+      const renewed = await authenticate(target, payload.environment_id, "recover");
       if (renewed && !blocked() && (await read(path)))
         code = await deliver(target, payload, renewed);
     }
@@ -365,6 +404,7 @@ export async function flush(upgraded: boolean, now = Date.now()) {
     await edit((db) => {
       if (rows(db, "SELECT id FROM settings")[0]?.id !== payload.environment_id)
         return;
+      if (code === 423) pause(db);
       if (code === 401 || code === 403)
         db.run(
           "UPDATE credentials SET state=?,token=NULL,nonce=NULL,recovery=NULL",

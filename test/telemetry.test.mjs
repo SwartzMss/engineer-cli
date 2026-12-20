@@ -455,3 +455,103 @@ test(
     assert.equal(report.commands[0].reach, 2);
   },
 );
+
+test(
+  "admin pause stops collection and daily recovery resumes the original installation",
+  { skip: parseInt(process.versions.node) < 24 },
+  async (t) => {
+    const { receiver } = await import("../server-dist/server/receiver.js");
+    const { dashboard } = await import("../server-dist/server/dashboard.js");
+    const { DatabaseSync } = await import("node:sqlite");
+    const dir = await mkdtemp(join(tmpdir(), "pause-"));
+    const file = join(dir, "usage.sqlite");
+    const service = receiver(file, randomUUID());
+    const requests = [];
+    service.on("request", (req) => requests.push(req.url));
+    const endpoint = await listen(t, service);
+    const db = new DatabaseSync(file);
+    const setupCode = "temporary-fixture-code";
+    const origin = new URL(
+      await listen(t, dashboard(db, { code: setupCode, used() {} })),
+    ).origin;
+    t.after(async () => {
+      db.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    let cookie = "";
+    const post = (route, body) =>
+      fetch(origin + "/admin/" + route, {
+        method: "POST",
+        headers: {
+          origin,
+          cookie,
+          "content-type": "application/json",
+          "x-engineer-dashboard": "1",
+        },
+        body: JSON.stringify(body),
+      });
+    const login = await post("login", {
+      username: "admin",
+      password: "temporary-test-password",
+      setup: setupCode,
+    });
+    assert.equal(login.status, 204);
+    cookie = login.headers.get("set-cookie").split(";")[0];
+    const { run, expire } = await setup(t);
+    const enable = [
+      "--yes",
+      "system",
+      "telemetry",
+      "enable",
+      "--endpoint",
+      endpoint,
+    ];
+    await run(enable);
+    const status = async () =>
+      (await run(["system", "telemetry", "status"])).data;
+    const use = () => run(["skills", "list"]);
+    const stored = () =>
+      db.prepare("SELECT sum(count) as n FROM daily_usage").get().n;
+    const hash = () =>
+      db.prepare("SELECT token_hash FROM installations").get().token_hash;
+    const original = hash();
+    await expire();
+    await use();
+    assert.equal(stored(), 1);
+    assert.equal((await post("pause", { id: 1 })).status, 204);
+    await expire();
+    await use();
+    const paused = await status();
+    assert.equal(paused.registration, "paused");
+    assert.equal(paused.active, false);
+    assert.equal(paused.pending, 0);
+    assert.equal(stored(), 1);
+    requests.length = 0;
+    await use();
+    await run(enable);
+    assert.deepEqual(requests, []);
+    await expire();
+    await run(["skills", "list"], 0, { DO_NOT_TRACK: "1" });
+    assert.deepEqual(requests, []);
+    await Promise.all([use(), use(), use()]);
+    assert.deepEqual(requests, ["/v1/token/recover"]);
+    assert.equal((await status()).pending, 0);
+    assert.equal((await post("resume", { id: 1 })).status, 204);
+    await use();
+    assert.equal((await status()).registration, "paused");
+    assert.equal(requests.length, 1);
+    await expire();
+    await use();
+    assert.deepEqual(requests, ["/v1/token/recover", "/v1/token/recover"]);
+    const restored = await status();
+    assert.equal(restored.installation, 1);
+    assert.equal(restored.active, true);
+    assert.equal(restored.registration, "registered");
+    assert.notEqual(original, hash());
+    assert.equal(restored.pending, 0);
+    await expire();
+    await use();
+    assert.equal(stored(), 2);
+    assert.equal(db.prepare("SELECT count(*) n FROM installations").get().n, 1);
+  },
+);

@@ -35,6 +35,8 @@ test(
     assert.equal(report.platforms[0].calls, 11);
     assert.equal(report.versions[0].calls, 11);
     const setup = { code: "temporary-fixture-code", used: () => {} };
+    // A database created before reversible pauses must retain the revocation column.
+    db.exec("CREATE TABLE installations(id INTEGER PRIMARY KEY, environment TEXT UNIQUE NOT NULL, token_hash TEXT UNIQUE NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, last_seen INTEGER, revoked INTEGER)");
     const server = dashboard(db, setup);
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => {
@@ -70,7 +72,7 @@ test(
         },
         body: JSON.stringify(data),
       });
-    assert.equal((await post("revoke",{id:1})).status,401);
+    assert.equal((await post("pause",{id:1})).status,401);
     const input = {
       username: "admin",
       password: "temporary-test-password",
@@ -95,14 +97,23 @@ test(
     assert.equal(list.stats.valid, 1);
     assert.equal(list.rows[0].token_hash, undefined);
     assert.equal(
-      (await post("revoke", { id: 1 }, "http://invalid.local")).status,
+      (await post("pause", { id: 1 }, "http://invalid.local")).status,
       403,
     );
-    assert.equal((await post("revoke", { id: 1 })).status, 204);
-    assert.equal((await (await get("installations")).json()).stats.revoked, 1);
+    assert.equal((await post("pause", { id: 1 })).status, 204);
+    const paused = await (await get("installations")).json();
+    assert.equal(paused.stats.paused, 1);
+    assert.equal(paused.stats.valid, 0);
+    assert.ok(paused.rows[0].paused);
+    assert.equal((await post("resume", { id: 1 }, "http://invalid.local")).status,403);
+    assert.equal((await post("resume", { id: 1 })).status,204);
+    assert.equal((await (await get("installations")).json()).stats.valid,1);
+    db.exec("UPDATE installations SET revoked=1");
+    assert.equal((await post("resume", { id: 1 })).status,404);
     const sample = await (await get("stats?days=30&demo=1")).json();
     assert.equal((await post("logout", {})).status, 204);
     assert.equal((await get("stats")).status, 401);
+    assert.equal((await post("resume", { id: 1 })).status,401);
     assert.equal(
       (await post("login", { ...input, password: "wrong-password" })).status,
       401,
