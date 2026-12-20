@@ -252,16 +252,13 @@ function chart() {
 }
 
 async function load() {
-  if (!signedIn) return;
   const seq = ++sequence;
   $("sync").textContent = "正在刷新";
   try {
     const response = await fetch(
-      "/admin/" + view + "?days=" + days + "&demo=" + Number(demo),
+      "/" + view + "?days=" + days + "&demo=" + Number(demo),
       { signal: AbortSignal.timeout(8000) },
     );
-    if (response.status === 401)
-      return lockScreen(false, "会话已过期，请重新登录。");
     if (!response.ok) throw Error();
     const next = await response.json();
     if (seq !== sequence) return;
@@ -437,21 +434,17 @@ window.onhashchange = () => {
 if (view === "growth") metric = "added";
 new ResizeObserver(chart).observe($("plot"));
 setInterval(() => {
-  if (!document.hidden && signedIn) {
-    if (demo) checkSession();
-    else load();
-  }
+  if (!document.hidden && !demo) load();
+  if (signedIn) checkSession();
 }, 60000);
 let signedIn = false,
   initializing = false,
   offset = 0;
 function lockScreen(first, message = "") {
   signedIn = false;
-  sequence++;
-  data = undefined;
+  $("logout").hidden = true;
   $("management").close();
-  $("content").hidden = $("actions").hidden = true;
-  $("login").hidden = false;
+  $("login").showModal();
   initializing = first;
   $("setup-field").hidden = $("repeat-field").hidden = !first;
   $("setup").required = $("repeat").required = first;
@@ -462,24 +455,25 @@ function lockScreen(first, message = "") {
     ? "请从运行后台的用户主目录打开 .engineer-cli/admin-setup-" +
       location.port +
       ".txt，复制初始化码。设置成功后该文件会自动删除。"
-    : "登录后查看使用趋势和管理上报凭证。";
+    : "登录后可查看注册环境和吊销上报凭证。";
   $("submit").textContent = first ? "设置密码并登录" : "登录";
   $("message").textContent = message;
 }
-function unlock() {
-  signedIn = true;
-  $("credentials").reset();
-  $("login").hidden = true;
-  $("content").hidden = $("actions").hidden = false;
-  load();
-}
-async function checkSession() {
+$("cancel-login").onclick = () => $("login").close();
+$("login").onclose = () => $("credentials").reset();
+async function checkSession(manage = false) {
   try {
     const state = await (await fetch("/admin/session")).json();
-    if (!state.authenticated) lockScreen(state.setup);
-    else if (!signedIn) unlock();
+    signedIn = state.authenticated;
+    $("logout").hidden = !signedIn;
+    if (!signedIn) $("management").close();
+    if (manage) {
+      if (signedIn) await devices(0);
+      else lockScreen(state.setup);
+    }
   } catch {
-    lockScreen(false, "暂时无法连接后台，请刷新重试。");
+    $("management").close();
+    if (manage) alert("暂时无法连接后台，请刷新重试。");
   }
 }
 function post(route, fields = {}) {
@@ -506,7 +500,10 @@ $("credentials").onsubmit = async (e) => {
       password,
       ...(initializing ? { setup: $("setup").value.trim() } : {}),
     });
-    if (response.status === 204) unlock();
+    if (response.status === 204) {
+      $("login").close();
+      await checkSession(true);
+    }
     else
       $("message").textContent =
         response.status === 429
@@ -523,7 +520,10 @@ $("credentials").onsubmit = async (e) => {
 $("logout").onclick = async () => {
   try {
     const res = await post("logout");
-    if (res.status === 204 || res.status === 401) location.reload();
+    if (res.status === 204 || res.status === 401) {
+      signedIn = false;
+      $("logout").hidden = true;
+    }
     else throw Error();
   } catch {
     alert("退出失败，请检查服务连接后重试。");
@@ -596,11 +596,12 @@ $("records").onclick = async (e) => {
     alert("吊销失败，请刷新后重试。");
   }
 };
-$("devices").onclick = () => devices(0);
+$("devices").onclick = () => checkSession(true);
 $("prev").onclick = () => devices(Math.max(0, offset - 50));
 $("next").onclick = () => devices(offset + 50);
 $("close").onclick = () => $("management").close();
-window.addEventListener("pageshow", checkSession);
+load();
+window.addEventListener("pageshow", () => checkSession());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && signedIn) checkSession();
 });

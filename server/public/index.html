@@ -17,9 +17,9 @@
               <path d="m4 5 7 7-7 7M13 19h8" /></svg></span
           >engineer-cli
         </div>
-        <div class="right" id="actions" hidden>
+        <div class="right" id="actions">
           <button id="devices">环境管理</button
-          ><button id="logout">退出登录</button>
+          ><button id="logout" hidden>退出登录</button>
           <span id="sync" role="status">正在连接</span
           ><button id="refresh" title="刷新数据" aria-label="刷新数据">
             <svg viewBox="0 0 24 24">
@@ -29,8 +29,9 @@
         </div>
       </div>
     </header>
-    <section id="login" hidden>
-      <h1 id="login-title">管理员登录</h1>
+    <dialog id="login" aria-labelledby="login-title">
+      <div class="section-head">
+      <h1 id="login-title">管理员登录</h1><button id="cancel-login">取消</button></div>
       <p id="login-help"></p>
       <form id="credentials" method="post">
         <label
@@ -66,7 +67,7 @@
         <p role="alert" id="message"></p>
         <button type="submit" id="submit">登录</button>
       </form>
-    </section>
+    </dialog>
     <dialog id="management">
       <div class="section-head">
         <h2>注册环境</h2>
@@ -92,7 +93,7 @@
         <button id="prev">上一页</button><button id="next">下一页</button>
       </div>
     </dialog>
-    <main class="wrap" id="content" hidden>
+    <main class="wrap" id="content">
       <nav class="seg" id="views" aria-label="分析页面">
         <button data-view="stats" aria-pressed="true">使用概览</button
         ><button data-view="growth">增长分析</button>

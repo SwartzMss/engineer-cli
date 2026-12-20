@@ -127,16 +127,15 @@ export function dashboard(
       return res.writeHead(403).end();
     try {
       const url = new URL(req.url!, "http://localhost");
-      if (url.pathname === "/stats" || url.pathname === "/growth")
-        return res.writeHead(401).end();
       if (
         url.pathname.startsWith("/admin/") &&
         (await handle(req, res, url.pathname))
       )
         return;
       if (req.method !== "GET") return res.writeHead(405).end();
-      if (url.pathname === "/admin/stats" || url.pathname === "/admin/growth") {
-        const compare = url.pathname === "/admin/growth";
+      const report = url.pathname.replace(/^\/admin\//, "/");
+      if (report === "/stats" || report === "/growth") {
+        const compare = report === "/growth";
         const days = Number(url.searchParams.get("days") ?? 30);
         if (!(compare ? [7, 30] : [7, 30, 90]).includes(days))
           return res.writeHead(400).end();

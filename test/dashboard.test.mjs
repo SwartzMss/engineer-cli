@@ -44,9 +44,15 @@ test(
     });
     const url = "http://127.0.0.1:" + server.address().port;
     assert.equal((await fetch(url)).status, 200);
+    for (const path of ["/stats","/growth","/stats?demo=1"]) {
+      const response = await fetch(url + path);
+      assert.equal(response.status, 200);
+      const report = await response.json();
+      assert.ok(report.total && report.trend);
+      assert.doesNotMatch(JSON.stringify(report), /"environment"|"token_hash"|"last_seen"/);
+    }
+    assert.equal((await fetch(url + "/stats", {method:"POST"})).status,405);
     for (const path of [
-      "/stats",
-      "/growth",
       "/admin/stats",
       "/admin/growth?demo=1",
       "/admin/installations",
@@ -64,6 +70,7 @@ test(
         },
         body: JSON.stringify(data),
       });
+    assert.equal((await post("revoke",{id:1})).status,401);
     const input = {
       username: "admin",
       password: "temporary-test-password",
