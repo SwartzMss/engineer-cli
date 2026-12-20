@@ -2,6 +2,17 @@
 
 ## 未发布
 
+- 多个 CLI 可通过可信内网 HTTP 向同一服务上报。新增 npm run start:services 同时启动接收端和后台。启用时可从 ENGINEER_CLI_TELEMETRY_ENDPOINT 读取地址，未设置时仍需 --endpoint。先升级服务端再升级 CLI。持有恢复凭证的环境过期后显示 recovery_pending，下次推送自动换发 Token。
+
+- 使用统计改为按环境自动注册和 Bearer 鉴权。新接收端拒绝旧客户端的无凭证上报，请同步升级。统计看板改为只读，概览与增长分析无需登录。移除管理员账号、环境管理及 /admin 接口，读取汇总数据请改用 /stats 和 /growth。
+
+- 统计后台新增增长分析，可比较两个周期的活跃环境、首次活跃环境、命令增减和查看次日及第 7 日留存，无需更改 CLI 配置。
+
+- 新增本机统计后台，可查看活跃环境、命令排行、执行结果、系统和版本分布。运行 npm run start:dashboard 启动。
+
+- npm 全局安装默认每 24 小时随命令检查一次更新。用 `system auto-update enable` 开启自动安装，用 `disable` 停止自动检查。设置变更需加 `--yes` 确认。
+- 新增默认关闭的 `system telemetry` 和独立的 TypeScript + SQLite 接收服务。开启后，成功升级或每日到期时批量上报。原有命令 JSON 和退出码保持不变。
+
 - 新增 `preferences list/add/edit/remove`。Skill 首次启用时读取本机个人协作偏好，可在不同仓库与 IDE 中复用。
 - GitLab、Jenkins 和 GDB 调试由 Agent 使用各自可用的工具处理。
 - 更正总入口 Skill 的 JSON 说明，Agent 可以读取写操作的预览结果。

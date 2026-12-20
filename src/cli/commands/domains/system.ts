@@ -36,4 +36,26 @@ export function registerDomain(program: Command): void {
     const handler = await import("../../handlers/system/update.js");
     return handler.handleUpdate(context);
   });
+
+  for (const feature of ["auto-update", "telemetry"] as const) {
+    const group = system.command(feature).description(feature === "telemetry"
+      ? "Manage opt-in daily usage summaries and upgrade reports."
+      : "Manage daily npm checks and optional automatic installation.");
+    const info = group.command("status").description("Show current settings and schedule state.");
+    setCommandMetadata(info, { name: "system " + feature + " status", access: "read" });
+    attachCommandAction(info, async () => (await import("../../handlers/system/settings.js")).status(feature));
+
+    for (const change of ["enable", "disable", "check-only"] as const) {
+      if (feature === "telemetry" && change === "check-only") continue;
+      const action = group.command(change).description(change === "check-only"
+        ? "Check daily without installing (default)."
+        : change === "enable" ? feature === "telemetry" ? "Register this environment and send authenticated usage summaries." : "Install newer releases automatically."
+        : feature === "telemetry" ? "Stop collection and erase local counters." : "Stop automatic checks and installation.");
+      if (feature === "telemetry" && change === "enable")
+        action.option("--endpoint <url>", "HTTPS or internal HTTP /v1/usage URL (default: ENGINEER_CLI_TELEMETRY_ENDPOINT).");
+      setCommandMetadata(action, { name: "system " + feature + " " + change, access: "write", writePolicy: "confirm" });
+      attachWriteCommandAction(action, async () =>
+        (await import("../../handlers/system/settings.js")).operation(feature, change, action.opts().endpoint));
+    }
+  }
 }

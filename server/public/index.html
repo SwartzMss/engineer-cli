@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>使用概览 · engineer-cli</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <span class="logo"
+            ><svg viewBox="0 0 24 24">
+              <path d="m4 5 7 7-7 7M13 19h8" /></svg></span
+          >engineer-cli
+        </div>
+        <div class="right" id="actions">
+          <span id="sync" role="status">正在连接</span
+          ><button id="refresh" title="刷新数据" aria-label="刷新数据">
+            <svg viewBox="0 0 24 24">
+              <path d="M21 11a9 9 0 1 0-2 7M21 4v7h-7" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap" id="content">
+      <nav class="seg" id="views" aria-label="分析页面">
+        <button data-view="stats" aria-pressed="true">使用概览</button
+        ><button data-view="growth">增长分析</button>
+      </nav>
+      <div class="heading">
+        <div>
+          <h1>
+            <span id="title">使用概览</span>
+            <span id="badge" hidden>示例数据</span>
+          </h1>
+          <div id="dates"></div>
+        </div>
+        <div class="controls">
+          <button id="demo">查看示例</button>
+          <div class="seg" id="period">
+            <button data-days="7">近 7 天</button
+            ><button data-days="30" aria-pressed="true">近 30 天</button
+            ><button data-days="90">近 90 天</button>
+          </div>
+        </div>
+      </div>
+      <p id="explain" hidden></p>
+      <div id="notice" hidden>
+        <div>
+          <strong id="note"></strong>
+          <p id="hint"></p>
+        </div>
+        <button id="copy">复制接入命令</button>
+      </div>
+      <div class="kpis" id="kpis"></div>
+      <div class="grid">
+        <section>
+          <div class="section-head">
+            <h2>每日趋势</h2>
+            <div class="seg" id="metric">
+              <button data-key="added" hidden>新增</button
+              ><button data-key="cumulative" hidden>累计</button
+              ><button data-key="active" aria-pressed="true">活跃环境</button
+              ><button data-key="calls">调用次数</button>
+            </div>
+          </div>
+          <div id="plot">
+            <svg id="chart" role="img"></svg>
+            <div id="tip" hidden></div>
+          </div>
+        </section>
+        <section id="retention" hidden>
+          <h2>新环境留存</h2>
+          <p id="cohort"></p>
+          <div id="returns"></div>
+          <p class="caption">
+            仅统计已满 7 天的同一批新环境，按指定当天是否再次活跃计算。
+          </p>
+        </section>
+        <section id="popular">
+          <div class="section-head">
+            <h2>热门命令</h2>
+            <select id="sort" aria-label="命令排序">
+              <option value="calls">按调用次数</option>
+              <option value="reach">按覆盖环境</option>
+              <option value="errors">按失败次数</option>
+            </select>
+          </div>
+          <div id="ranking"></div>
+        </section>
+      </div>
+      <section id="growthTable" hidden>
+        <div class="section-head">
+          <h2>命令增长</h2>
+          <select id="order" aria-label="命令增长排序">
+            <option value="delta">按净增次数</option>
+            <option value="calls">按本期调用</option>
+            <option value="drop">按减少次数</option>
+          </select>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>命令</th>
+                <th>本期调用</th>
+                <th>上期调用</th>
+                <th>净增</th>
+                <th>环比</th>
+              </tr>
+            </thead>
+            <tbody id="changes"></tbody>
+          </table>
+        </div>
+      </section>
+      <div class="grid lower" id="distributions">
+        <section>
+          <h2>操作系统分布</h2>
+          <div id="platforms"></div>
+        </section>
+        <section>
+          <h2>版本分布</h2>
+          <div id="versions"></div>
+        </section>
+      </div>
+      <footer>
+        按 UTC 使用日统计。活跃环境按随机 ID 去重，仅计成功调用，排除
+        preferences list。一个人可能使用多个环境。分布占比按调用次数计算。
+      </footer>
+    </main>
+  </body>
+</html>

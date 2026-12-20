@@ -48,6 +48,7 @@ engineer-cli <domain> <command> --help
 当前已知命令域包括：
 
 - `system`：本机运行环境与 CLI 状态。用 `engineer-cli --json system update` 预览 npm 包全局安装的 CLI 更新，从 `data.currentVersion`、`data.latestVersion` 和 `data.changelogUrl` 读取当前版本、最新版本和变更记录链接。获得授权后用 `engineer-cli --yes system update` 安装新版。源码链接安装通过更新源码并重新构建来升级。
+- 自动更新与使用统计分别查看 `engineer-cli system auto-update --help` 和 `engineer-cli system telemetry --help`。用 status 查看当前设置。默认仅检查新版，统计默认关闭。用 --endpoint 指定接收地址，或使用 ENGINEER_CLI_TELEMETRY_ENDPOINT 和内置默认值。预览时核对接收方，HTTP 仅用于可信内网。确认开启会自动注册并在本机保存独立凭证，过期后可凭恢复凭证沿用原编号。通过 status 查看注册状态和环境编号，不读取或转发 Token 或恢复凭证。开启自动安装、向指定接收方上报或清除统计数据前，先预览并取得用户明确授权。
 - `skills`：列出随包 Skill、检查安装状态，以及预览或执行 install、update 和 uninstall。
 - `preferences` 管理跨项目的个人协作偏好。用 `engineer-cli preferences --help` 查看 list、add、edit 和 remove 的用法。
 

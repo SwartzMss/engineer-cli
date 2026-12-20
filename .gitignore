@@ -5,3 +5,10 @@ coverage/
 
 .env
 .env.local
+
+server-dist/
+*.sqlite
+*.sqlite-*
+
+output/playwright/
+.playwright-cli/
