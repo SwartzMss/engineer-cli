@@ -43,16 +43,6 @@ export function receiver(
     createHmac("sha256", secret)
       .update("recovery:v1:" + id)
       .digest("base64url");
-  // Recheck after a conditional write in case an administrator paused it mid-request.
-  function denied(id: string) {
-    return db
-      .prepare(
-        "SELECT 1 FROM installations WHERE environment=? AND paused IS NOT NULL AND revoked IS NULL",
-      )
-      .get(id)
-      ? 423
-      : 403;
-  }
   const receipt = db.prepare("INSERT OR IGNORE INTO receipts VALUES(?,?,?)");
   const increment = db.prepare(`INSERT INTO daily_usage VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT DO UPDATE SET count=count+excluded.count`);
@@ -62,7 +52,7 @@ export function receiver(
       if (
         !db
           .prepare(
-            "UPDATE installations SET last_seen=? WHERE environment=? AND revoked IS NULL AND paused IS NULL AND expires>?",
+            "UPDATE installations SET last_seen=? WHERE environment=? AND revoked IS NULL AND expires>?",
           )
           .run(now, id, now).changes
       ) {
@@ -165,11 +155,10 @@ export function receiver(
         ).run(id, hash, now, now + lifetime);
         const row = db
           .prepare(
-            "SELECT id,expires,revoked,paused,token_hash FROM installations WHERE environment=?",
+            "SELECT id,expires,revoked,token_hash FROM installations WHERE environment=?",
           )
           .get(id)!;
         if (row.revoked !== null) return res.writeHead(403).end();
-        if (row.paused !== null) return res.writeHead(423).end();
         if (row.token_hash !== hash || Number(row.expires) <= now)
           return res.writeHead(409).end();
         return json(res, {
@@ -192,10 +181,10 @@ export function receiver(
         const expires = now + lifetime;
         const row = db
           .prepare(
-            "UPDATE installations SET token_hash=?,expires=? WHERE environment=? AND revoked IS NULL AND paused IS NULL RETURNING id",
+            "UPDATE installations SET token_hash=?,expires=? WHERE environment=? AND revoked IS NULL RETURNING id",
           )
           .get(digest(token), expires, id);
-        if (!row) return res.writeHead(denied(id)).end();
+        if (!row) return res.writeHead(403).end();
         return json(res, {
           token,
           expires,
@@ -205,12 +194,11 @@ export function receiver(
       }
       const record = db
         .prepare(
-          "SELECT id,environment,expires,revoked,paused FROM installations WHERE token_hash=?",
+          "SELECT id,environment,expires,revoked FROM installations WHERE token_hash=?",
         )
         .get(digest(bearer!));
       if (!record) return res.writeHead(401).end();
       if (record.revoked !== null) return res.writeHead(403).end();
-      if (record.paused !== null) return res.writeHead(423).end();
       if (Number(record.expires) <= now) return res.writeHead(401).end();
       const id = String(record.environment);
       if (!tokenLimit(id, res)) return;
@@ -224,11 +212,11 @@ export function receiver(
         if (
           !db
             .prepare(
-              "UPDATE installations SET expires=? WHERE environment=? AND token_hash=? AND revoked IS NULL AND paused IS NULL",
+              "UPDATE installations SET expires=? WHERE environment=? AND token_hash=? AND revoked IS NULL",
             )
             .run(expires, id, digest(bearer!)).changes
         )
-          return res.writeHead(denied(id)).end();
+          return res.writeHead(403).end();
         return json(res, {
           token: bearer,
           expires,
@@ -248,7 +236,7 @@ export function receiver(
         )
       )
         return res.writeHead(400).end();
-      if (!store(parsed.data, now, id)) return res.writeHead(denied(id)).end();
+      if (!store(parsed.data, now, id)) return res.writeHead(403).end();
       res.writeHead(204).end();
     } catch (error) {
       res.writeHead(error instanceof SyntaxError ? 400 : 503).end();

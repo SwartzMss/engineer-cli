@@ -90,7 +90,6 @@ export async function authorize(
   });
   if (!response.ok) {
     await response.body?.cancel();
-    if (response.status === 423) return "paused";
     return response.status === 403
       ? "revoked"
       : response.status === 401 || response.status === 409

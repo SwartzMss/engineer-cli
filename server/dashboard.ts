@@ -1,4 +1,3 @@
-import { admin } from "./admin.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -105,20 +104,18 @@ function examples() {
 
 export function dashboard(
   db: DatabaseSync,
-  setup?: Parameters<typeof admin>[1],
   config?: {
     origin: URL;
     endpoint: string | null;
     endpointRequiresEnv?: boolean;
   },
 ) {
-  const handle = admin(db, setup, config?.origin);
   const assets = new Map([
     ["/", "index.html"],
     ["/app.js", "app.js"],
     ["/style.css", "style.css"],
   ]);
-  return createServer({ requestTimeout: 10000 }, async (req, res) => {
+  return createServer({ requestTimeout: 10000 }, (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
@@ -136,13 +133,8 @@ export function dashboard(
       return res.writeHead(403).end();
     try {
       const url = new URL(req.url!, "http://localhost");
-      if (
-        url.pathname.startsWith("/admin/") &&
-        (await handle(req, res, url.pathname))
-      )
-        return;
       if (req.method !== "GET") return res.writeHead(405).end();
-      const report = url.pathname.replace(/^\/admin\//, "/");
+      const report = url.pathname;
       if (report === "/stats" || report === "/growth") {
         const compare = report === "/growth";
         const days = Number(url.searchParams.get("days") ?? 30);

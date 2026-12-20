@@ -37,7 +37,7 @@ engineer-cli 提供本地运行状态、npm 自更新和 TRAE Skill 管理。CLI
 
 统一执行器在业务命令完成时调用 `src/runtime/maintenance.ts`。检查时间和自动安装选择保存在用户目录的 `.engineer-cli/auto-update.json`，安装复用现有 npm 全局目录校验和锁。可选统计通过 `src/runtime/telemetry.ts` 累计并封存 SQLite 计数，客户端和独立接收端共用 `src/api/usage.ts` 的 Zod 协议。参见[调度与接收服务](usage-telemetry.md)。
 
-接收端在 SQLite 中按环境保存 Token 摘要，后台通过同一数据库管理环境停用与恢复。服务端以 423 表示可恢复的停用，保留旧版永久吊销记录。CLI 在本地文件锁内预约恢复检查，已停用时即使升级成功也不会跳过 24 小时检查间隔。后台管理员密码使用 scrypt 加盐派生，会话保存在后台进程内，CLI 凭证不能用于后台登录。
+接收端在 SQLite 中按环境保存 Token 摘要，负责验证凭证、去重和写入。看板以只读方式打开同一数据库，仅通过 GET /stats 和 /growth 提供聚合统计，无需登录。
 
 ## 个人协作偏好
 

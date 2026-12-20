@@ -598,79 +598,6 @@ td[colspan] {
     content: "环比";
   }
 }
-#login {
-  width: min(420px, 92vw);
-  margin: 9vh auto;
-  padding: 32px;
-  box-shadow: 0 14px 48px #2125570c;
-}
-#login-help,
-#summary {
-  color: #626b85;
-  line-height: 1.7;
-  margin: 10px 0 21px;
-  overflow-wrap: anywhere;
-}
-#login label {
-  display: block;
-  margin-top: 15px;
-  color: #424964;
-  font-size: 13px;
-  font-weight: 600;
-}
-#login input {
-  display: block;
-  width: 100%;
-  border: 1px solid #d8dcea;
-  border-radius: 8px;
-  font: inherit;
-  padding: 11px 12px;
-  margin-top: 6px;
-  color: #22253b;
-}
-#login input:focus {
-  outline: 3px solid #e1dbff;
-  border-color: #735be6;
-}
-#login input[readonly] {
-  background: #f6f7fb;
-}
-#message {
-  color: #be344b;
-  margin: 12px 0;
-}
-#submit {
-  width: 100%;
-  padding: 12px;
-  background: #6046df;
-  color: white;
-  border: 0;
-  font-weight: 600;
-  margin-top: 8px;
-}
-dialog {
-  border: 0;
-  border-radius: 16px;
-  width: min(960px, 95%);
-  padding: 26px;
-  color: inherit;
-}
-dialog::backdrop {
-  background: #13163265;
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.pages {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 18px;
-}
-#records button {
-  color: #bc2946;
-}
 @media (max-width: 760px) {
   .bar {
     height: auto;
@@ -684,9 +611,6 @@ button:disabled {
   }
   #actions button {
     padding: 6px 9px;
-  }
-  #login {
-    padding: 22px;
   }
   #sync {
     display: none;
