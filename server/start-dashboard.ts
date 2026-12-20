@@ -8,11 +8,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { dashboardConfig } from "./config.js";
 import { dashboard } from "./dashboard.js";
 import { randomSecret } from "./security.js";
 
 process.umask(0o077);
-const port = Number(process.env.DASHBOARD_PORT ?? 8788);
+const config = dashboardConfig(process.env);
+const { port, host, origin } = config;
 const db = new DatabaseSync(process.env.USAGE_DB ?? "usage.sqlite");
 db.exec("PRAGMA busy_timeout=3000");
 if (
@@ -41,8 +43,8 @@ function bootstrap() {
   console.log("One-time setup code file: " + path);
   return { code, used: () => rmSync(path, { force: true }) };
 }
-dashboard(db, initialized ? undefined : bootstrap()).listen(
+dashboard(db, initialized ? undefined : bootstrap(), config).listen(
   port,
-  "127.0.0.1",
-  () => console.log("http://127.0.0.1:" + port + "/"),
+  host,
+  () => console.log(origin.href),
 );

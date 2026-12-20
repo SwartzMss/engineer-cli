@@ -34,7 +34,7 @@ function render() {
   $("copy").hidden = false;
   $("note").textContent = "所选时段暂无上报";
   $("hint").textContent =
-    "在本机 CLI 开启统计后，升级成功或首次计数满 24 小时后的下一次使用会触发推送。";
+    "在 CLI 开启统计后，升级成功或首次计数满 24 小时后的下一次使用会触发推送。";
   const growth = !!data.previous;
   $("popular").hidden = $("distributions").hidden = growth;
   $("retention").hidden =
@@ -276,7 +276,7 @@ async function load() {
     $("notice").hidden = false;
     $("note").textContent = "暂时无法读取统计数据";
     $("hint").textContent =
-      "请检查本机服务和数据库后刷新。现有图表保留上次结果。";
+      "请检查统计服务和数据库后刷新。现有图表保留上次结果。";
     $("copy").hidden = true;
     demo = data?.demo ?? false;
     if (data) {
@@ -308,8 +308,15 @@ $("demo").onclick = () => {
 };
 $("refresh").onclick = load;
 $("copy").onclick = async () => {
-  const command =
-    "engineer-cli --yes system telemetry enable --endpoint http://127.0.0.1:8787/v1/usage";
+  const endpoint = data?.endpoint || (location.hostname === "127.0.0.1"
+    ? "http://127.0.0.1:8787/v1/usage" : "");
+  if (data?.endpointRequiresEnv) {
+    $("hint").textContent = "请将 ENGINEER_CLI_TELEMETRY_ENDPOINT 设为 " +
+      endpoint + "，再执行 engineer-cli --yes system telemetry enable";
+    return;
+  }
+  const command = "engineer-cli --yes system telemetry enable" +
+    (endpoint ? " --endpoint " + endpoint : "");
   try {
     await navigator.clipboard.writeText(command);
     $("copy").textContent = "已复制";
@@ -440,7 +447,7 @@ setInterval(() => {
 let signedIn = false,
   initializing = false,
   offset = 0;
-function lockScreen(first, message = "") {
+function lockScreen(first, message = "", port = location.port) {
   signedIn = false;
   $("logout").hidden = true;
   $("management").close();
@@ -453,7 +460,7 @@ function lockScreen(first, message = "") {
   $("login-title").textContent = first ? "设置管理员密码" : "管理员登录";
   $("login-help").textContent = first
     ? "请从运行后台的用户主目录打开 .engineer-cli/admin-setup-" +
-      location.port +
+      port +
       ".txt，复制初始化码。设置成功后该文件会自动删除。"
     : "登录后可查看注册环境和吊销上报凭证。";
   $("submit").textContent = first ? "设置密码并登录" : "登录";
@@ -469,7 +476,7 @@ async function checkSession(manage = false) {
     if (!signedIn) $("management").close();
     if (manage) {
       if (signedIn) await devices(0);
-      else lockScreen(state.setup);
+      else lockScreen(state.setup,'',state.setupPort);
     }
   } catch {
     $("management").close();
@@ -572,7 +579,7 @@ async function devices(page) {
             "</td><td>" +
             state +
             "</td><td>" +
-            (state === "有效"
+            (!row.revoked
               ? '<button data-id="' + row.id + '">吊销</button>'
               : "—") +
             "</td></tr>"

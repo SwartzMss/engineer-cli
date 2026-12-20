@@ -72,7 +72,7 @@ test("system update uses npm's active global installation and resolves the scope
   const reports = [];
   let checks = 0;
   const server = createServer(async (request, response) => {
-    if(request.url==="/v1/register")return response.end(JSON.stringify({token:"a".repeat(43),installation:1,expires:Date.now()+90*86400000}));
+    if(request.url==="/v1/register")return response.end(JSON.stringify({token:"a".repeat(43),recovery:"b".repeat(43),installation:1,expires:Date.now()+90*86400000}));
     if (request.url === "/v1/usage") {
       assert.equal(request.headers.authorization,"Bearer "+"a".repeat(43));
       let body = "";

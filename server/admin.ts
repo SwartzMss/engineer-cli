@@ -38,7 +38,11 @@ const sessionCookie = (value: string, seconds: number) =>
 export function admin(
   db: DatabaseSync,
   setup?: { code: string; used: () => void },
+  origin?: URL,
 ) {
+  const cookieHeader = (value: string, seconds: number) =>
+    sessionCookie(value, seconds) +
+    (origin?.protocol === "https:" ? "; Secure" : "");
   installations(db);
   db.exec(
     "CREATE TABLE IF NOT EXISTS administrator(id INTEGER PRIMARY KEY CHECK(id=1), salt TEXT NOT NULL, verifier BLOB NOT NULL)",
@@ -60,12 +64,17 @@ export function admin(
     const session = digest(token ?? "");
     const valid = sessions.has(session);
     if (req.method === "GET" && path === "/admin/session") {
-      json(res, { authenticated: valid, setup: !credentials() });
+      json(res, {
+        authenticated: valid,
+        setup: !credentials(),
+        setupPort: req.socket.localPort,
+      });
       return true;
     }
     if (req.method === "POST") {
       if (
-        req.headers.origin !== "http://" + req.headers.host ||
+        req.headers.origin !==
+          (origin?.origin ?? "http://" + req.headers.host) ||
         req.headers["x-engineer-dashboard"] !== "1"
       ) {
         res.writeHead(403).end();
@@ -115,7 +124,7 @@ export function admin(
         sessions.delete(session);
         const fresh = randomSecret();
         sessions.set(digest(fresh), Date.now() + ttl * 1000);
-        res.writeHead(204, { "Set-Cookie": sessionCookie(fresh, ttl) }).end();
+        res.writeHead(204, { "Set-Cookie": cookieHeader(fresh, ttl) }).end();
         return true;
       }
     }
@@ -125,7 +134,7 @@ export function admin(
     }
     if (req.method === "POST" && path === "/admin/logout") {
       sessions.delete(session);
-      res.writeHead(204, { "Set-Cookie": sessionCookie("", 0) }).end();
+      res.writeHead(204, { "Set-Cookie": cookieHeader("", 0) }).end();
       return true;
     }
     if (req.method === "POST" && path === "/admin/revoke") {

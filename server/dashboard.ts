@@ -106,8 +106,13 @@ function examples() {
 export function dashboard(
   db: DatabaseSync,
   setup?: Parameters<typeof admin>[1],
+  config?: {
+    origin: URL;
+    endpoint: string | null;
+    endpointRequiresEnv?: boolean;
+  },
 ) {
-  const handle = admin(db, setup);
+  const handle = admin(db, setup, config?.origin);
   const assets = new Map([
     ["/", "index.html"],
     ["/app.js", "app.js"],
@@ -121,7 +126,11 @@ export function dashboard(
       "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     );
     if (
-      req.headers.host !== "127.0.0.1:" + req.socket.localPort ||
+      req.headers.host !==
+        (config?.origin.host ?? "127.0.0.1:" + req.socket.localPort) ||
+      (req.headers.origin &&
+        req.headers.origin !==
+          (config?.origin.origin ?? "http://" + req.headers.host)) ||
       (req.headers["sec-fetch-site"] === "cross-site" && req.url !== "/")
     )
       return res.writeHead(403).end();
@@ -144,6 +153,8 @@ export function dashboard(
         try {
           const response = JSON.stringify({
             demo,
+            endpoint: config?.endpoint ?? null,
+            endpointRequiresEnv: config?.endpointRequiresEnv ?? false,
             ...(compare ? growth(source, days) : summarize(source, days)),
           });
           return res

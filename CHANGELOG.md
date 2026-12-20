@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 多个 CLI 可通过可信内网 HTTP 向同一服务上报。新增 npm run start:services 同时启动接收端和后台。启用时可从 ENGINEER_CLI_TELEMETRY_ENDPOINT 读取地址，未设置时仍需 --endpoint。先升级服务端再升级 CLI。持有恢复凭证的环境过期后显示 recovery_pending，下次推送自动换发 Token，吊销后不会恢复。
+
 - 使用统计改为按环境自动注册和 Bearer 鉴权。新接收端拒绝旧客户端的无凭证上报，请同步升级。本机概览和增长分析默认免登录，/stats 和 /growth 只提供汇总数据。环境管理仍需 admin 登录。
 
 - 统计后台新增增长分析，可比较两个周期的活跃环境、首次活跃环境、命令增减和查看次日及第 7 日留存，无需更改 CLI 配置。

@@ -21,6 +21,7 @@ async function setup(t) {
     CI: "",
     DO_NOT_TRACK: "",
     ENGINEER_CLI_TELEMETRY: "",
+    ENGINEER_CLI_TELEMETRY_ENDPOINT: "",
     HOME: home,
     USERPROFILE: home,
   };
@@ -83,6 +84,32 @@ test("settings require confirmation, dry-run wins and invalid receivers fail clo
     ).error.code,
     "TELEMETRY_ENDPOINT_INVALID",
   );
+  const enable = [...stats, "enable"];
+  assert.equal((await run(enable, 2)).error.code, "TELEMETRY_ENDPOINT_INVALID");
+  for (const host of [
+    "10.1.1.1",
+    "172.16.0.1",
+    "192.168.0.1",
+    "[fd00::1]",
+    "tools.internal",
+  ]) {
+    const url = "http://" + host + ":8787/v1/usage";
+    assert.equal(
+      (await run([...enable, "--endpoint", url])).data.endpoint,
+      url,
+    );
+  }
+  const url = "http://tools.corp:8787/v1/usage";
+  assert.equal(
+    (await run(enable, 0, { ENGINEER_CLI_TELEMETRY_ENDPOINT: url })).data
+      .endpoint,
+    url,
+  );
+  assert.equal(
+    (await run([...enable, "--endpoint", "http://8.8.8.8/v1/usage"], 2)).error
+      .code,
+    "TELEMETRY_ENDPOINT_INVALID",
+  );
   const args = [
     ...stats,
     "enable",
@@ -106,6 +133,7 @@ test("daily delivery is single-flight, private, and retries immutable batches on
         return res.end(
           JSON.stringify({
             token: "a".repeat(43),
+            recovery: "b".repeat(43),
             installation: 1,
             expires: Date.now() + 90 * 86400000,
           }),
@@ -166,7 +194,10 @@ test(
     const { DatabaseSync } = await import("node:sqlite");
     const home = await mkdtemp(join(tmpdir(), "usage-service-"));
     const file = join(home, "usage.sqlite");
-    const url = await listen(t, receiver(file, randomUUID()));
+    const url = await listen(
+      t,
+      receiver(file, randomUUID(), { registrations: 10 }),
+    );
     const health = await fetch(url);
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), {
@@ -249,7 +280,7 @@ test(
       assert.equal(stored.length, 1);
       assert.equal(stored[0].count, 3);
       assert.notEqual(stored[0].environment, payload.environment_id);
-      const { run, expire } = await setup(t);
+      const { run, expire, path } = await setup(t);
       await run(["--yes", "system", "telemetry", "enable", "--endpoint", url]);
       const info = await run(["system", "telemetry", "status"]);
       assert.equal(info.data.registration, "registered");
@@ -272,7 +303,56 @@ test(
         effects.map((item) => item.effect),
         ["changed", "na", "unchanged"],
       );
+      // A pre-recovery client upgrades with its existing valid access token.
+      const SQL = await init();
+      const legacy = new SQL.Database(await readFile(path));
+      legacy.run("ALTER TABLE credentials DROP COLUMN recovery");
+      await writeFile(path, legacy.export());
+      legacy.close();
+      await expire();
+      await run(["skills", "list"]);
+      const migrated = new SQL.Database(await readFile(path));
+      assert.equal(
+        migrated.exec("SELECT length(recovery) FROM credentials")[0]
+          .values[0][0],
+        43,
+      );
+      migrated.close();
       const writer = new DatabaseSync(file);
+      async function expireCredentials() {
+        const SQL = await init();
+        const client = new SQL.Database(await readFile(path));
+        client.run("UPDATE credentials SET expires=1");
+        await writeFile(path, client.export());
+        client.close();
+        writer.exec("UPDATE installations SET expires=1 WHERE id=2");
+        await expire();
+      }
+      const original = () =>
+        db.prepare("SELECT token_hash FROM installations WHERE id=2").get()
+          .token_hash;
+      const oldHash = original();
+      await expireCredentials();
+      assert.equal(
+        (await run(["system", "telemetry", "status"])).data.registration,
+        "recovery_pending",
+      );
+      await run(["system", "status"]);
+      const recovered = (await run(["system", "telemetry", "status"])).data;
+      assert.equal(recovered.registration, "registered");
+      assert.equal(recovered.installation, 2);
+      assert.equal(recovered.pending, 0);
+      assert.notEqual(original(), oldHash);
+      const bad = await fetch(new URL("/v1/token/recover", url), {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ environment_id: payload.environment_id }),
+      });
+      assert.equal(bad.status, 401);
+      await expireCredentials();
       writer.exec("UPDATE installations SET revoked=1");
       writer.close();
       assert.equal(await send(payload), 403);
@@ -301,5 +381,77 @@ test(
     } finally {
       db.close();
     }
+  },
+);
+
+test(
+  "two independent CLI homes report to one dashboard with a configured origin",
+  { skip: parseInt(process.versions.node) < 24 },
+  async (t) => {
+    const { receiver } = await import("../server-dist/server/receiver.js");
+    const { dashboard } = await import("../server-dist/server/dashboard.js");
+    const { dashboardConfig } = await import("../server-dist/server/config.js");
+    const { DatabaseSync } = await import("node:sqlite");
+    const { request } = await import("node:http");
+    const dir = await mkdtemp(join(tmpdir(), "intranet-"));
+    const file = join(dir, "usage.sqlite");
+    const endpoint = await listen(t, receiver(file, randomUUID()));
+    const db = new DatabaseSync(file);
+    assert.throws(() => dashboardConfig({ DASHBOARD_HOST: "0.0.0.0" }));
+    assert.throws(() => dashboardConfig({ DASHBOARD_HOST: "8.8.8.8" }));
+    const config = dashboardConfig({
+      DASHBOARD_HOST: "0.0.0.0",
+      DASHBOARD_ORIGIN: "http://stats.internal:8788",
+      USAGE_PUBLIC_ENDPOINT: endpoint,
+    });
+    const page = await listen(
+      t,
+      dashboard(db, { code: "temporary-fixture-code", used() {} }, config),
+    );
+    t.after(async () => {
+      db.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    const clients = [await setup(t), await setup(t)];
+    for (const [index, client] of clients.entries()) {
+      const enable = ["--yes", "system", "telemetry", "enable"];
+      if (index) await client.run([...enable, "--endpoint", endpoint]);
+      else
+        await client.run(enable, 0, {
+          ENGINEER_CLI_TELEMETRY_ENDPOINT: endpoint,
+        });
+      await client.run(["skills", "list"]);
+      await client.expire();
+      await client.run(["skills", "list"]);
+    }
+    assert.equal(
+      db
+        .prepare("SELECT count(distinct token_hash) AS n FROM installations")
+        .get().n,
+      2,
+    );
+    const stats = (origin) =>
+      new Promise((resolve, reject) => {
+        request(
+          new URL("/stats", page),
+          { headers: { host: config.origin.host, origin } },
+          (res) => {
+            let body = "";
+            res.on("data", (chunk) => (body += chunk));
+            res.on("end", () => resolve({ status: res.statusCode, body }));
+          },
+        )
+          .on("error", reject)
+          .end();
+      });
+    assert.equal((await fetch(new URL("/stats", page))).status, 403);
+    assert.equal((await stats("http://other.internal")).status, 403);
+    const result = await stats(config.origin.origin);
+    assert.equal(result.status, 200);
+    const report = JSON.parse(result.body);
+    assert.equal(report.endpoint, endpoint);
+    assert.equal(report.total.active, 2);
+    assert.equal(report.commands[0].calls, 4);
+    assert.equal(report.commands[0].reach, 2);
   },
 );
