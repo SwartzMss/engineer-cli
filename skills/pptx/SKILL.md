@@ -39,6 +39,10 @@ metadata:
 
 对象项 title ≤18，body 建议 ≤45、上限 120。非对比列表可给 1–60 项，程序按顺序均衡拆页并统一同页同类文字的字号，整稿最多 200 页。不要混用 type 和 layout_id。
 
+## 排版验收和修正
+
+用户要求验收、准备正式交付或模板提示需复核时，针对可信的本地文件执行 `engineer-cli --json ppt qa output.pptx --out-dir previews`。依据 `data.passed` 判断，不能只看退出码。优先查看 `reviewPages`、`templateReport.reviewPages` 的并集对应的 PNG 和 findings，正式交付还要逐页看图。确认问题后，在允许修改的源 JSON 中分条、拆页或调整布局，保留事实和数字，再构建新文件并重跑 qa。详见[复测步骤](references/pptxgenjs-and-templates.md)。缺工具或无法看图时说明未完成的检查，不要宣称目检通过。
+
 ## 用公司模板新建
 
 用户提供本地宽屏模板时，用 `engineer-cli --json ppt build --template company.potx --input deck.json --out report.pptx`，也支持 .pptx 模板。仅用 layout_id，不填 theme，不覆盖原件。核对 `data.templateReport.layouts`，对 reviewPages 列出的页码优先预览。只继承第一套母版和选中布局上的品牌元素，普通幻灯片上的 Logo 不会自动迁移。详见[模板指南](references/pptxgenjs-and-templates.md)。

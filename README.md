@@ -197,6 +197,25 @@ engineer-cli --json ppt unpack template.pptx --out-dir ./unpacked
 engineer-cli --json ppt pack ./unpacked --out edited.pptx
 ```
 
+### 本机渲染和排版检查
+
+```bash
+engineer-cli --json ppt qa output.pptx --out-dir previews --strict
+```
+
+仅处理可信的本地 PPTX。将 LibreOffice 的 `soffice`、Poppler 的 `pdftotext` 和 `pdftoppm` 加入 PATH。建议使用交付机器上相同的字体。只有 `ppt qa` 需要这三个程序，无需 Python 或模型服务。各程序单次执行限时 120 秒。CLI 在独立临时目录转换 PDF，退出时清理中间文件，不会修改源文件。
+
+每次在输出目录下创建独立的 `qa-*` 子目录，包含逐页 PNG 和 `report.json`。这些文件可能包含内部资料，与原稿同等保管。用 `reviewPages` 定位需复查的页码（从 1 开始），在 `pages[].image` 查看预览，在 `pages[].findings` 查看文字片段与修复建议，同时检查 `warnings`。将页码映射到构建结果中的 `layoutReport.pages[页码-1].source` 可找回原 JSON 页。
+
+| 结果 | 退出码 | JSON |
+| --- | --- | --- |
+| 检查完成 | 0 | `data.passed` 表示是否未检出问题，默认发现问题仍返回报告 |
+| 严格模式发现问题或校验警告 | 1 | `PPT_QA_REVIEW_REQUIRED`，报告在 `error.details` |
+| 缺少本机程序 | 2 | `PPT_QA_TOOL_MISSING`，不能视为通过 |
+| 输入、转换或输出失败 | 2 | `PPT_QA_FAILED` 或参数错误 |
+
+检查使用 PDF 文字位置与原文件的文字内容、文本框进行比对。相邻行距、同字重复、旋转和分组、字体替换等可能导致误报或漏报。图片遮挡、颜色对比度及图表细节仍需查看 PNG。LibreOffice 的结果可能与 PowerPoint 或 WPS 不同。
+
 配套的 `pptx` Skill（含 12 种页面类型 JSON 规范、中英文排版与视觉设计参考、`pptxgenjs` 进阶避坑及模板编辑指南）随包提供在 `skills/pptx/` 中，可通过 `engineer-cli --yes skills install pptx` 安装到 TRAE。
 
 ## Agent Skill
