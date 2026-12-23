@@ -558,3 +558,88 @@ test("peer text sizes align without reducing the title or leaking into the next 
   const long = planStandard({ title: "周报", slides: [cards(120)] });
   assert.deepEqual(long.report.pages.map(p => p.itemCount), [2, 2]);
 });
+
+test("template build uses real layout relationships, preserves branding and excludes original slides", async t => {
+  const { createRequire } = await import("node:module");
+  const Pptx = createRequire(import.meta.url)("pptxgenjs");
+  const dir = await mkdtemp(join(tmpdir(), "ppt-brand-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const input = join(dir, "deck.json");
+  const out = join(dir, "out.pptx");
+  const source = new Pptx();
+  source.layout = "LAYOUT_WIDE";
+  for (const title of ["封面", "正文"]) {
+    source.defineSlideMaster({
+      title, background: { color: title === "封面" ? "192B49" : "FFFFFF" },
+      objects: [
+        { image: { data: "data:image/png;base64," + TINY_PNG.toString("base64"), x: 12, y: 0.6, w: 0.2, h: 0.2 } },
+        { text: { text: "BRAND FOOTER", options: { x: 1, y: 7, w: 4, h: 0.2 } } },
+      ],
+    });
+  }
+  const original = source.addSlide({ masterName: "封面" });
+  original.addText("OLD CUSTOMER CONTENT");
+  original.addNotes("PRIVATE NOTES");
+  const zip = await JSZip.loadAsync(await source.write({ outputType: "nodebuffer" }));
+  const theme = "ppt/theme/theme1.xml";
+  zip.file(theme, (await zip.file(theme).async("string"))
+    .replace(/<a:accent1>.*?<\/a:accent1>/, '<a:accent1><a:srgbClr val="125D53"/></a:accent1>')
+    .replace(/script="Hans" typeface="[^"]+"/g, 'script="Hans" typeface="Brand Sans"'));
+  const slides = [
+    { layout_id: "cover", title: "项目汇报" },
+    { layout_id: "cards", title: "进展", items: [{ title: "确认", body: "完成" }] },
+    { layout_id: "chart", title: "趋势", chartType: "col", categories: ["Q1", "Q2"],
+      series: [{ name: "CI", values: [1, 2] }] },
+  ];
+  await writeFile(input, JSON.stringify({ title: "汇报", slides }));
+  const build = (path, target = out, extra = []) =>
+    runJson(["ppt", "build", "--template", path, "--input", input, "--out", target, ...extra]);
+  for (const ext of ["pptx", "potx"]) {
+    if (ext === "potx") {
+      const key = "[Content_Types].xml";
+      zip.file(key, (await zip.file(key).async("string"))
+        .replace("presentationml.presentation.main", "presentationml.template.main"));
+    }
+    const path = join(dir, "brand." + ext);
+    const bytes = await zip.generateAsync({ type: "nodebuffer" });
+    await writeFile(path, bytes);
+    const built = build(path);
+    assert.equal(built.exitCode, 0, JSON.stringify(built.payload.error));
+    const { templateReport, validation, theme: applied } = built.payload.data;
+    assert.deepEqual(templateReport.layouts, ["封面", "正文", "正文"]);
+    assert.ok(templateReport.images > 0);
+    assert.deepEqual(templateReport.reviewPages, [2, 3]);
+    assert.equal(applied.bodyFontFace, "Brand Sans");
+    assert.equal(validation.valid, true);
+    const result = await JSZip.loadAsync(await readFile(out));
+    const xml = name => result.file(name).async("string");
+    assert.match(await xml("[Content_Types].xml"), /presentationml\.presentation\.main/);
+    assert.match(await xml("ppt/slideLayouts/slideLayout1.xml"), /192B49/);
+    assert.match(await xml("ppt/slideLayouts/slideLayout2.xml"), /BRAND FOOTER/);
+    assert.match(await xml("ppt/slides/_rels/slide2.xml.rels"), /slideLayout2.xml/);
+    assert.match(await xml("ppt/slides/slide2.xml"), /125D53/);
+    assert.match(await xml("ppt/slides/slide2.xml"), /Brand Sans/);
+    assert.doesNotMatch(await xml("ppt/slides/slide1.xml"), /<p:bg>/);
+    assert.deepEqual(await result.file("ppt/media/brand-1.png").async("nodebuffer"), TINY_PNG);
+    for (const part of Object.keys(result.files).filter(n => n.endsWith(".xml"))) {
+      assert.doesNotMatch(await xml(part), /OLD CUSTOMER CONTENT|PRIVATE NOTES/);
+    }
+    assert.equal(build(path, path).payload.error.code, "PPT_TEMPLATE_INVALID");
+    assert.deepEqual(await readFile(path), bytes);
+    assert.equal(build(path, out, ["--theme", "teal-trust"]).payload.error.code, "PPT_TEMPLATE_INVALID");
+  }
+
+  const invalid = join(dir, "invalid.pptx");
+  const key = "ppt/slideLayouts/_rels/slideLayout2.xml.rels";
+  zip.file(key, (await zip.file(key).async("string")).replace('Target="../media/', 'TargetMode="External" Target="../media/'));
+  await writeFile(invalid, await zip.generateAsync({ type: "nodebuffer" }));
+  const before = await readFile(out);
+  const failure = build(invalid);
+  assert.equal(failure.exitCode, 2);
+  assert.match(failure.payload.error.message, /external relationship/);
+  zip.file("ppt/presentation.xml", (await zip.file("ppt/presentation.xml").async("string"))
+    .replace(/<p:sldSz [^>]*\/>/, '<p:sldSz cx="9144000" cy="6858000"/>'));
+  await writeFile(invalid, await zip.generateAsync({ type: "nodebuffer" }));
+  assert.match(build(invalid).payload.error.message, /Widescreen/);
+  assert.deepEqual(await readFile(out), before);
+});

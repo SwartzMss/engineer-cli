@@ -29,6 +29,7 @@ export function registerDomain(program: Command): void {
     )
     .option("--input <path>", "Deck JSON: layout_id for fixed layouts with automatic pagination, or type for advanced slides.")
     .option("--out <path>", "Output .pptx file path.")
+    .option("--template <path>", "Use the first master of a local widescreen .pptx/.potx with layout_id slides (instead of theme).")
     .option(
       "--theme <preset-or-json>",
       "Optional built-in theme preset name or custom theme JSON path overriding deck.theme.",

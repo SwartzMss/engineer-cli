@@ -31,7 +31,15 @@
 
 ---
 
-## 二、修改已有 `.pptx` 或套用公司 `.potx` 模板
+## 二、复用母版生成新稿
+
+```bash
+engineer-cli --json ppt build --input deck.json --template company.pptx --out new.pptx
+```
+
+模板可以是本地 .pptx 或 .potx，页面大小需为 13.333 × 7.5 英寸。使用标准 layout_id 且不要指定主题。封面优先用 title，章节和结束页用 secHead，双栏用 twoObj，图表用 chart，图文用 picTx。缺少专用布局时优先取空白、仅标题或正文布局，最后回退到第一版式。仅选第一套母版。原生模板负责背景和品牌，内容使用标准槽位，不自动填充模板占位符。生成后核对版式名与图片数，检查字体、文字对比度、边界和页脚。若模板含外链或特殊对象导致失败，请用静态图片版模板，避免直接丢弃品牌要求。
+
+## 三、修改已有文件的内容
 
 无需 Python 或系统 `zip` 命令，全部使用 `engineer-cli ppt` 完成：
 
@@ -64,7 +72,7 @@ engineer-cli --json ppt inspect ./output.pptx
 
 ---
 
-## 三、可选视觉验收（本机装有 LibreOffice + Poppler 时）
+## 四、可选视觉验收（本机装有 LibreOffice + Poppler 时）
 
 `engineer-cli` 本身不强依赖 LibreOffice；若本机环境已安装 `soffice` 和 `pdftoppm`，可通过以下命令渲染逐页图片进行肉眼/多模态核查：
 

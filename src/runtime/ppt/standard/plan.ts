@@ -86,6 +86,11 @@ function page(spec: Exclude<StandardSlide, { layout_id: "chart" }>, theme: PptTh
     c.rect({ x: 0.72, y: 1.28, w: 0.94, h: 0.06 }, theme.colors.accent1);
     drawItems(c, spec, start, count, theme, rows);
   }
+  if (theme.id === "template") {
+    for (const el of c.elements) {
+      if (el.kind === "text" && el.bold) el.fontFace = theme.headFontFace;
+    }
+  }
   const slide: SlideSpec = {
     type: "custom", background: dark ? "dark" : "light", elements: c.elements,
     notes: start === 0 ? spec.notes : undefined,
@@ -147,14 +152,14 @@ function invalid(reason: string): never {
   throw new Error("Invalid deck specification: " + reason);
 }
 
-export function planStandard(raw: unknown, override: unknown) {
+export function planStandard(raw: unknown, override: unknown, brand?: PptTheme) {
   const parsed = standardSchema.safeParse(raw);
   if (!parsed.success) invalid(parsed.error.issues.slice(0, 5)
     .map(e => e.path.join(".") + ": " + e.message).join("; "));
   const input = parsed.data;
   const selected = palette.safeParse(override ?? input.theme ?? "midnight-executive");
   if (!selected.success) invalid("Use a standard palette: " + palette.options.join(", "));
-  const theme = { ...resolveTheme(selected.data), bodyFontFace: "Microsoft YaHei", headFontFace: "Microsoft YaHei" };
+  const theme = brand ?? { ...resolveTheme(selected.data), bodyFontFace: "Microsoft YaHei", headFontFace: "Microsoft YaHei" };
   const slides: SlideSpec[] = [];
   const report: LayoutReport = { slidesSplit: 0, fontReduced: 0, pages: [] };
   for (const [index, spec] of input.slides.entries()) {
@@ -189,6 +194,6 @@ export function planStandard(raw: unknown, override: unknown) {
       report.pages.push({ source, layout, itemCount: count });
     }
   }
-  const deck: DeckSpec = { title: input.title, layout: "wide", slides };
+  const deck: DeckSpec = { title: input.title, layout: "wide", slides, showSlideNumbers: !brand };
   return { deck, theme, report };
 }

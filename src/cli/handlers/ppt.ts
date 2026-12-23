@@ -17,6 +17,7 @@ import { CliError } from "../../utils/errors.js";
 
 export interface PptBuildCommandOptions {
   readonly input?: string;
+  readonly template?: string;
   readonly out?: string;
   readonly theme?: string;
 }
@@ -143,6 +144,11 @@ export async function handlePptBuild(options: PptBuildCommandOptions) {
     );
   }
 
+  if (options.template !== undefined && options.theme !== undefined) {
+    throw new CliError("PPT_TEMPLATE_INVALID", "Cannot combine --template and --theme.", {
+      hint: "Remove --theme to use the template palette.", exitCode: 2,
+    });
+  }
   const inputPath = resolve(options.input);
   const rawSpec = await readJsonInput(inputPath, "deck spec");
   const themeOverride =
@@ -152,11 +158,18 @@ export async function handlePptBuild(options: PptBuildCommandOptions) {
     return await buildDeckFromSpec(rawSpec, {
       outPath: options.out,
       baseDir: dirname(inputPath),
+      ...(options.template !== undefined ? { templatePath: options.template } : {}),
       ...(themeOverride !== undefined ? { themeOverride } : {}),
     });
   } catch (error) {
     if (error instanceof CliError) throw error;
     const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith("Invalid PPT template:")) {
+      throw new CliError("PPT_TEMPLATE_INVALID", message, {
+        hint: "Use layout_id slides, a local widescreen .pptx or .potx, no theme override and a separate .pptx output.",
+        exitCode: 2,
+      });
+    }
     const code = message.startsWith("Invalid deck specification")
       ? "PPT_SPEC_INVALID"
       : "PPT_BUILD_FAILED";

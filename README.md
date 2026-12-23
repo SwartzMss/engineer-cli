@@ -162,9 +162,19 @@ engineer-cli --json review prepare --repo . --mode full --out-dir .review
 
 运行 `engineer-cli --json ppt build --input deck.json --out report.pptx`。使用 [标准槽位](skills/pptx/SKILL.md) 时，整稿固定宽屏、微软雅黑和三套可选色板之一。CLI 按内容选择列数、尝试行式卡片、有限缩字并按条目拆页。优先采用可容纳内容的最少页数，再均衡每页条目数，例如 5 张短卡片按 3+2 分页。同页同类槽位采用都能放下的统一字号。输出的 `data.layoutReport` 提供新增页数 slidesSplit、缩字号槽位数 fontReduced 和每页来源 pages（source 从 1 开始）。写文件前检查内容框边界及相交情况，并回读文本、图片引用和图表数据。字体宽度采用保守估算，原生图表内部由 Office 排版，跨设备交付建议预览。槽位仍放不下时返回 `PPT_SPEC_INVALID`。
 
+### 使用公司模板
+
+```bash
+engineer-cli --json ppt build --template company.potx --input deck.json --out report.pptx
+```
+
+使用上面的 `layout_id` 格式，不设置 `theme` 或 `--theme`。指定本地宽屏（13.333 × 7.5 英寸）的 `.pptx` 或 `.potx`，输出到单独的 `.pptx`。CLI 从第一套母版按页面类型匹配版式，导入主题颜色、字体、母版和所选布局的静态背景、Logo、页眉页脚及内嵌图片。生成的内容仍按标准版式排版，关闭自带页码。模板的旧幻灯片、备注以及单独粘在旧幻灯片上的图片不会迁移。需要复用的元素请放在母版或布局上，动态占位符不会自动填写。
+
+检查 `data.templateReport` 中的母版路径 master、各页版式名 layouts、导入图片数 images 和建议预览的页码 reviewPages（从 1 开始）。深色正文背景、复杂背景或继承对象可能与内容框相交时建议复核。边界检查只作提示，无法保证字体替换、组合对象和背景图的实际显示效果。仅使用可信模板，母版和布局上的静态文字也会保留。外链或不支持的母版关系、尺寸错误、尝试覆盖模板等会返回 `PPT_TEMPLATE_INVALID`，请使用内嵌图片和独立输出文件。
+
 原有 `type` 格式继续支持高级定制，不能与 `layout_id` 混用。以下是进阶工作流。
 
-内置纯 TypeScript 实现的原生 PowerPoint（`.pptx` / `.potx`）构建、读取、主题注入与 OOXML 校验工作流（基于 `pptxgenjs` + `jszip`，零 Python 依赖）：
+内置纯 TypeScript 实现的原生 PowerPoint（`.pptx` / `.potx`）构建、读取、主题注入与 OOXML 校验工作流（基于 `pptxgenjs`、`jszip` 和 `@xmldom/xmldom`，零 Python 依赖）：
 
 ```bash
 # 1. 查看 10 套内置主题色板与 Office 安全字体
