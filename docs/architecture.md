@@ -9,10 +9,10 @@ engineer-cli 提供本地运行状态、npm 自更新和 TRAE Skill 管理。CLI
 | `src/cli.ts`、`src/cli/index.ts` | CLI 入口、全局选项、上下文与根钩子 |
 | `src/cli/commands/` | 命令域注册、访问元数据、统一执行 |
 | `src/cli/handlers/` | 连接命令与具体操作，整理结果 |
-| `src/runtime/` | 环境状态和 npm 更新逻辑 |
+| `src/runtime/` | 环境状态、npm 更新、偏好、遥测与代码审查引擎（`review/`） |
 | `src/presenters/` | 文本与 JSON 输出 |
 | `src/utils/` | 结构化错误、子进程执行和写操作策略 |
-| `skills/engineer-cli/` | 随包分发的 TRAE Skill |
+| `skills/` | 随包分发的 TRAE Skills（`engineer-cli/`、`code-review/`） |
 | `test/` | 自动化测试 |
 
 ## 命令调用链
@@ -38,6 +38,10 @@ engineer-cli 提供本地运行状态、npm 自更新和 TRAE Skill 管理。CLI
 统一执行器在业务命令完成时调用 `src/runtime/maintenance.ts`。检查时间和自动安装选择保存在用户目录的 `.engineer-cli/auto-update.json`，安装复用现有 npm 全局目录校验和锁。可选统计通过 `src/runtime/telemetry.ts` 累计并封存 SQLite 计数，客户端和独立接收端共用 `src/api/usage.ts` 的 Zod 协议。参见[调度与接收服务](usage-telemetry.md)。
 
 接收端在 SQLite 中按环境保存 Token 摘要，负责验证凭证、去重和写入。看板以只读方式打开同一数据库，仅通过 GET /stats 和 /growth 提供聚合统计，无需登录。
+
+## 代码审查
+
+`review` 命令域（`prepare`、`finalize`、`extract-patch`）按懒加载注册，核心逻辑全部位于 `src/runtime/review/`（纯 TypeScript + Git 子进程，无 Python 依赖）。`prepare` 和 `finalize` 声明为 `local` 访问类型，产物写入 `.review/`；`extract-patch` 声明为 `read`。规则文档随 `skills/code-review/` 分发。
 
 ## 个人协作偏好
 

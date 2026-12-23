@@ -37,6 +37,13 @@ test("CLI exposes root and selected-domain help plus version", () => {
     assert.match(preferencesHelp.stdout, new RegExp("^\\s+" + command + "\\b", "m"));
   }
 
+  assert.match(help.stdout, /^\s+review\b/m);
+  const reviewHelp = runCli(["review", "--help"]);
+  assert.equal(reviewHelp.status, 0);
+  for (const command of ["prepare", "finalize", "extract-patch"]) {
+    assert.match(reviewHelp.stdout, new RegExp("^\\s+" + command + "\\b", "m"));
+  }
+
   const version = runCli(["--version"]);
   assert.equal(version.status, 0);
   assert.match(version.stdout.trim(), /^0\.1\.0$/);

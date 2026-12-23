@@ -6,6 +6,10 @@ const domains = {
     description: "Manage personal collaboration preferences.",
     load: () => import("./domains/preferences.js"),
   },
+  review: {
+    description: "Prepare, verify, and render evidence-backed code reviews.",
+    load: () => import("./domains/review.js"),
+  },
   system: {
     description: "Inspect or update the local CLI runtime.",
     load: () => import("./domains/system.js"),

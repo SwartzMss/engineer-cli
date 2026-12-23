@@ -10,6 +10,9 @@ export const command = z.enum([
   "preferences add",
   "preferences edit",
   "preferences remove",
+  "review prepare",
+  "review finalize",
+  "review extract-patch",
 ]);
 
 export const count = z

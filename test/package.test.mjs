@@ -27,6 +27,7 @@ test("npm package publishes the changelog, CLI runtime and bundled Skills", () =
   assert.deepEqual(packageInfo.files, [
     "CHANGELOG.md",
     "dist/**/*.js",
+    "skills/code-review",
     "skills/engineer-cli",
   ]);
   assert.equal(packageInfo.scripts.postinstall, undefined);

@@ -1,6 +1,6 @@
 # engineer-cli
 
-面向工程师与 AI Agent 的轻量 CLI，用于查询运行环境、更新 CLI，以及管理 TRAE 中的 engineer-cli Skill。
+面向工程师与 AI Agent 的轻量 CLI，用于查询运行环境、更新 CLI、执行带证据核验的代码审查，以及管理 TRAE 中的内置 Skill。
 
 项目采用 **TypeScript + Node.js**。工程师和 Agent 使用同一套命令，支持人类可读文本和单行 JSON。
 
@@ -127,9 +127,29 @@ engineer-cli --yes preferences remove <id>
 
 总入口 Skill 在每个会话首次启用时读取偏好。用户明确要求记住的跨项目习惯可以直接保存；推测出的习惯或范围不清的约定先向用户确认。已有安装可用 `engineer-cli --yes skills update engineer-cli` 同步 Skill。
 
+## 代码审查（`review`）
+
+内置纯 TypeScript 实现的只读代码审查工作流（零 Python 依赖），默认审查 MR diff，支持离线提交比较、条件触发红蓝对抗复核、原生 C/C++（QNX / Android Native / T-Box）编译变体与多跳头文件分析，以及按需 `full` 全仓审查：
+
+```bash
+# 1. 准备 MR diff 审查上下文、风险分级、候选模板与审查简报
+engineer-cli --json review prepare --repo "<LOCAL_REPO>" --base "<DIFF_BASE_SHA>" --head "<HEAD_SHA>" --exact-base --out-dir .review
+
+# 如遇 patch_too_large 超大文件，按 UTF-8 安全字节边界分片读取
+engineer-cli --json review extract-patch --repo "<LOCAL_REPO>" --base "<DIFF_BASE_SHA>" --head "<HEAD_SHA>" --exact-base --path "<FILE>" --offset 0 --max-bytes 65536
+
+# 2. Agent 写入 .review/candidates.json 后执行固定提交证据核验并生成全部报告
+engineer-cli --json review finalize --repo "<LOCAL_REPO>" --dir .review
+
+# 全仓审查准备
+engineer-cli --json review prepare --repo . --mode full --out-dir .review
+```
+
+`review prepare` 可按需附带 `--sarif`（配 `--strip-prefix`）、`--compile-commands`（可重复传入多个目标库）与 `--run-static`；`review finalize` 一次性产出 `.review/verified.json`、`.review/report.md`、`.review/report.sarif` 和 `.review/gitlab-comments.json`（支持 `--start-sha` 覆盖 GitLab `diff_refs.start_sha`）。完整审查规则随包提供在 `skills/code-review/` 中，可通过 `engineer-cli --yes skills install code-review` 安装到 TRAE。
+
 ## Agent Skill
 
-npm 包随附 `engineer-cli` Skill，说明命令发现、JSON 输出和更新预览。安装 CLI 后，可将该 Skill 部署到 TRAE。
+npm 包随附 `engineer-cli` 和 `code-review` 两个内置 Skill。安装 CLI 后，可将它们部署到 TRAE。
 
 ### TRAE Skill 安装与管理
 
@@ -179,10 +199,10 @@ src/
 ├── cli/
 │   ├── index.ts              根命令、全局选项、根钩子
 │   ├── commands/
-│   │   └── domains/           命令域定义（system、skills、preferences）
+│   │   └── domains/           命令域定义（system、skills、preferences、review）
 │   ├── handlers/              命令处理与结果组织
 │   └── hooks/                 全局前置检查
-├── runtime/                   本机运行时能力
+├── runtime/                   本机运行时能力与代码审查核心引擎（review/）
 ├── presenters/                JSON / text 统一输出
 └── utils/                      错误、安全策略和进程工具
 

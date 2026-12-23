@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增纯 TypeScript 实现的 `review` 命令域（`review prepare`、`review finalize`、`review extract-patch`）及内置 `code-review` TRAE Skill，支持 MR diff 与全仓审查、固定提交证据与反证核验、原生 C/C++（QNX / Android Native / T-Box）上下文收集、SARIF 导入、静态分析及 Markdown / SARIF / GitLab MR 评论输出，不再依赖 Python，并接入统一 JSON 输出与使用统计。
+
 - 多个 CLI 可通过可信内网 HTTP 向同一服务上报。新增 npm run start:services 同时启动接收端和后台。启用时可从 ENGINEER_CLI_TELEMETRY_ENDPOINT 读取地址，未设置时仍需 --endpoint。先升级服务端再升级 CLI。持有恢复凭证的环境过期后显示 recovery_pending，下次推送自动换发 Token。
 
 - 使用统计改为按环境自动注册和 Bearer 鉴权。新接收端拒绝旧客户端的无凭证上报，请同步升级。统计看板改为只读，概览与增长分析无需登录。移除管理员账号、环境管理及 /admin 接口，读取汇总数据请改用 /stats 和 /growth。

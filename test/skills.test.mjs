@@ -53,7 +53,10 @@ test("TRAE Skills can be listed, previewed, installed, updated, and safely unins
     assert.equal(list.payload.data.scope, "project");
     assert.deepEqual(
       list.payload.data.skills.map(({ name, status }) => ({ name, status })),
-      [{ name: "engineer-cli", status: "not-installed" }],
+      [
+        { name: "code-review", status: "not-installed" },
+        { name: "engineer-cli", status: "not-installed" },
+      ],
     );
     assert.equal(await isMissing(join(workspace, ".trae")), true);
 
@@ -74,6 +77,21 @@ test("TRAE Skills can be listed, previewed, installed, updated, and safely unins
     assert.equal(installed.payload.status, "success");
     assert.deepEqual(installed.payload.data.installed, ["engineer-cli"]);
     assert.match(await readFile(join(skillDirectory, "SKILL.md"), "utf8"), /name: engineer-cli/);
+
+    const installedReview = runJson([
+      "--yes", "skills", "install", "code-review",
+      "--scope", "project", "--workspace", workspace,
+    ]);
+    assert.equal(installedReview.exitCode, 0, installedReview.stderr);
+    assert.deepEqual(installedReview.payload.data.installed, ["code-review"]);
+    assert.match(
+      await readFile(join(targetRoot, "code-review", "SKILL.md"), "utf8"),
+      /name: code-review/,
+    );
+    assert.match(
+      await readFile(join(targetRoot, "code-review", "references", "adversarial-review.md"), "utf8"),
+      /engineer-cli --json review/,
+    );
 
     const marker = JSON.parse(await readFile(markerPath, "utf8"));
     assert.equal(marker.managedBy, "engineer-cli");

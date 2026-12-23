@@ -74,7 +74,13 @@ npm 安装不会自动修改 TRAE 用户目录。Skill 文件由 CLI 从当前 n
 
 - 目录：`skills/engineer-cli/`
 - 用途：说明 CLI 定位、命令发现、全局参数、JSON 输出和通用调用边界。
-- 覆盖本机状态、npm 更新与 TRAE Skill 管理。
+- 覆盖本机状态、npm 更新、个人协作偏好与 TRAE Skill 管理。
+
+### code-review
+
+- 目录：`skills/code-review/`
+- 用途：面向内网与离线场景的只读代码审查工作流，按风险触发红蓝对抗复核并调用 `engineer-cli --json review ...` 完成上下文提取、证据核验与报告输出。
+- 覆盖 MR `diff` 审查、全仓 `full` 体检、通用规则及嵌入式 C/C++、QNX、Android Native、T-Box 规则参考。
 
 ## 设计约定
 
