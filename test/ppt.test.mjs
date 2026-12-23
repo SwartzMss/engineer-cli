@@ -521,3 +521,40 @@ test("long cards switch to rows or split without losing duplicate content and or
     categories: ["Q1", "Q2"], series: [{ name: "构建", values: [42] }] });
   assert.throws(() => planStandard(input), /slides\.2\.series\.0\.values/);
 });
+
+test("standard pagination balances feasible pages and retains order, notes and numbering", async () => {
+  const { planStandard } = await import("../dist/runtime/ppt/standard/plan.js");
+  for (const [id, count, expected] of [
+    ["cards", 5, [3, 2]], ["cards", 9, [3, 3, 3]], ["metrics", 4, [2, 2]],
+    ["bullets", 7, [4, 3]], ["agenda", 7, [4, 3]], ["timeline", 6, [3, 3]],
+  ]) {
+    const labels = Array.from({ length: count }, (_, i) => "第" + (i + 1) + "项");
+    const list = id === "bullets" || id === "agenda";
+    const items = list ? labels : labels.map(title => ({ title, body: "正文" }));
+    const slide = { layout_id: id, title: "计划", notes: "仅一次", items };
+    const { deck, report } = planStandard({ title: "计划", slides: [slide] });
+    assert.deepEqual(report.pages.map(p => p.itemCount), expected, id);
+    assert.equal(report.slidesSplit, expected.length - 1);
+    assert.deepEqual(deck.slides.filter(s => s.notes).map(s => s.notes), ["仅一次"]);
+    const texts = deck.slides.flatMap(s => s.elements).filter(e => e.kind === "text").map(e => e.text);
+    assert.deepEqual(texts.filter(s => s.startsWith("第")), labels);
+    if (list) assert.deepEqual(texts.filter(s => /^\d+$/.test(s)),
+      labels.map((_, i) => String(i + 1).padStart(2, "0")));
+  }
+});
+
+test("peer text sizes align without reducing the title or leaking into the next page", async () => {
+  const { planStandard } = await import("../dist/runtime/ppt/standard/plan.js");
+  const cards = n => ({ layout_id: "cards", title: "方案",
+    items: Array.from({ length: 4 }, (_, i) => ({ title: "卡片", body: "中".repeat(i ? 5 : n) })) });
+  const { deck, report } = planStandard({ title: "周报", slides: [cards(60), cards(5)] });
+  const sizes = (i, prefix) => deck.slides[i].elements
+    .filter(e => e.kind === "text" && e.text.startsWith(prefix)).map(e => e.fontSize);
+  assert.deepEqual(sizes(0, "中"), [16, 16, 16, 16]);
+  assert.deepEqual(sizes(0, "卡片"), [22, 22, 22, 22]);
+  assert.deepEqual(sizes(1, "中"), [18, 18, 18, 18]);
+  assert.equal(report.fontReduced, 4);
+
+  const long = planStandard({ title: "周报", slides: [cards(120)] });
+  assert.deepEqual(long.report.pages.map(p => p.itemCount), [2, 2]);
+});
