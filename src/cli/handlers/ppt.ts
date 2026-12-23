@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
+  qaPptx,
+  RendererUnavailable,
   BUILTIN_THEMES,
   SAFE_FONTS,
   applyThemeToFile,
@@ -213,6 +215,33 @@ export async function handlePptInspect(
         exitCode: 2,
       },
     );
+  }
+}
+
+export async function handlePptQa(file: string, options: { outDir?: string; strict?: boolean }) {
+  if (!file.toLowerCase().endsWith(".pptx") || !options.outDir?.trim()) {
+    invalidArg("Specify a .pptx and a non-empty output directory.",
+      "Run engineer-cli --json ppt qa report.pptx --out-dir previews");
+  }
+  try {
+    const report = await qaPptx(file, options.outDir);
+    if (options.strict && !report.passed) {
+      throw new CliError("PPT_QA_REVIEW_REQUIRED", "Presentation requires review.", {
+        exitCode: 1, details: report,
+        hint: "Review the PNGs listed in " + report.reportPath + " and correct the source deck.",
+      });
+    }
+    return report;
+  } catch (error) {
+    if (error instanceof CliError) throw error;
+    const unavailable = error instanceof RendererUnavailable;
+    throw new CliError(unavailable ? "PPT_QA_TOOL_MISSING" : "PPT_QA_FAILED",
+      error instanceof Error ? error.message : String(error), {
+        exitCode: 2,
+        hint: unavailable
+          ? "Add soffice, pdftotext and pdftoppm to PATH. ppt validate alone does not perform visual checks."
+          : "Check ppt validate, the local render tools and output directory permissions.",
+      });
   }
 }
 

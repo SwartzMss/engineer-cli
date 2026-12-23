@@ -61,6 +61,19 @@ export function registerDomain(program: Command): void {
     return handler.handlePptInspect(file, inspect.opts());
   });
 
+  const qa = ppt
+    .command("qa")
+    .description("Render a trusted local .pptx to PNG and check PDF text positions with LibreOffice and Poppler.")
+    .argument("<file>", "Path to the .pptx file.")
+    .requiredOption("--out-dir <directory>", "Parent directory for a fresh qa-* folder with PNGs and report.json.")
+    .option("--strict", "Exit 1 on findings or validation warnings, retaining the report and images.");
+
+  setCommandMetadata(qa, { name: "ppt qa", access: "local" });
+  attachCommandAction(qa, async (_context, file: string) => {
+    const handler = await import("../../handlers/ppt.js");
+    return handler.handlePptQa(file, qa.opts());
+  });
+
   const validate = ppt
     .command("validate")
     .description(

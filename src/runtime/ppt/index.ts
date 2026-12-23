@@ -55,3 +55,4 @@ export {
   type ValidateResult,
   type ValidationIssue,
 } from "./validate.js";
+export { qaPptx, RendererUnavailable } from "./qa.js";

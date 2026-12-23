@@ -17,6 +17,7 @@ export const command = z.enum([
   "ppt build",
   "ppt inspect",
   "ppt validate",
+  "ppt qa",
   "ppt theme",
   "ppt unpack",
   "ppt pack",
