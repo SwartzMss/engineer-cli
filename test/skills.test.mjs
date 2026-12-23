@@ -55,6 +55,7 @@ test("TRAE Skills can be listed, previewed, installed, updated, and safely unins
       list.payload.data.skills.map(({ name, status }) => ({ name, status })),
       [
         { name: "code-review", status: "not-installed" },
+        { name: "dev-wrapped", status: "not-installed" },
         { name: "engineer-cli", status: "not-installed" },
         { name: "pptx", status: "not-installed" },
       ],
@@ -92,6 +93,25 @@ test("TRAE Skills can be listed, previewed, installed, updated, and safely unins
     assert.match(
       await readFile(join(targetRoot, "code-review", "references", "adversarial-review.md"), "utf8"),
       /engineer-cli --json review/,
+    );
+
+    const installedWrapped = runJson([
+      "--yes", "skills", "install", "dev-wrapped",
+      "--scope", "project", "--workspace", workspace,
+    ]);
+    assert.equal(installedWrapped.exitCode, 0, installedWrapped.stderr);
+    assert.deepEqual(installedWrapped.payload.data.installed, ["dev-wrapped"]);
+    assert.match(
+      await readFile(join(targetRoot, "dev-wrapped", "SKILL.md"), "utf8"),
+      /name: dev-wrapped/,
+    );
+    assert.match(
+      await readFile(join(targetRoot, "dev-wrapped", "scripts", "collect-git.mjs"), "utf8"),
+      /collect-git/,
+    );
+    assert.match(
+      await readFile(join(targetRoot, "dev-wrapped", "assets", "card-template.html"), "utf8"),
+      /__WRAPPED_DATA_JSON__/,
     );
 
     const marker = JSON.parse(await readFile(markerPath, "utf8"));

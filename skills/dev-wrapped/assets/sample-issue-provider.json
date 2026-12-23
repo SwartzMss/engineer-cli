@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "1.0",
+  "sourceType": "issues",
+  "sourceLabel": "公司问题单系统（样例契约）",
+  "collectedAt": "2026-12-23T14:00:00.000Z",
+  "period": {
+    "since": "2026-01-01",
+    "until": "2026-12-31"
+  },
+  "user": {
+    "displayName": "示例工程师",
+    "handle": "dev_demo",
+    "emails": ["dev_demo@example.com"]
+  },
+  "issues": [
+    {
+      "id": "10042",
+      "key": "TICKET-1042",
+      "project": "gateway-service",
+      "title": "偶发连接池耗尽导致心跳超时（样例）",
+      "type": "incident",
+      "severity": "critical",
+      "status": "resolved",
+      "createdAt": "2026-08-01T09:15:00+08:00",
+      "resolvedAt": "2026-08-15T19:40:00+08:00",
+      "reopenCount": 2,
+      "commentCount": 28,
+      "linkedCommits": ["a1b2c3d"],
+      "linkedMrs": ["!219", "!224"],
+      "collaborators": ["qa_lin", "arch_chen"],
+      "labels": ["online-p0", "stability"]
+    },
+    {
+      "id": "10118",
+      "key": "TICKET-1118",
+      "project": "cli-toolkit",
+      "title": "补齐内网离线导出校验逻辑（样例）",
+      "type": "bug",
+      "severity": "high",
+      "status": "closed",
+      "createdAt": "2026-10-10T10:00:00+08:00",
+      "resolvedAt": "2026-10-12T17:30:00+08:00",
+      "reopenCount": 0,
+      "commentCount": 6,
+      "linkedCommits": [],
+      "linkedMrs": ["!301"],
+      "collaborators": ["qa_lin"],
+      "labels": ["offline"]
+    }
+  ],
+  "warnings": []
+}
