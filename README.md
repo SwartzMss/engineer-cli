@@ -197,24 +197,35 @@ engineer-cli --json ppt unpack template.pptx --out-dir ./unpacked
 engineer-cli --json ppt pack ./unpacked --out edited.pptx
 ```
 
-### 本机渲染和排版检查
+### PPT 排版检查与自动降级
 
 ```bash
-engineer-cli --json ppt qa output.pptx --out-dir previews --strict
+engineer-cli --json ppt qa output.pptx --out-dir previews
 ```
 
-仅处理可信的本地 PPTX。将 LibreOffice 的 `soffice`、Poppler 的 `pdftotext` 和 `pdftoppm` 加入 PATH。建议使用交付机器上相同的字体。只有 `ppt qa` 需要这三个程序，无需 Python 或模型服务。各程序单次执行限时 120 秒。CLI 在独立临时目录转换 PDF，退出时清理中间文件，不会修改源文件。
+默认自动检测 PATH 中的 LibreOffice（`soffice`）和 Poppler（`pdftotext`、`pdftoppm`）。三者都可执行时生成逐页 PNG 并检查 PDF 中的文字位置。缺少任一工具时直接做静态检查，仍然输出报告，无需安装办公软件。工具运行出错、超时、输出不完整和文件损坏都会报错，不会降级。
 
-每次在输出目录下创建独立的 `qa-*` 子目录，包含逐页 PNG 和 `report.json`。这些文件可能包含内部资料，与原稿同等保管。用 `reviewPages` 定位需复查的页码（从 1 开始），在 `pages[].image` 查看预览，在 `pages[].findings` 查看文字片段与修复建议，同时检查 `warnings`。将页码映射到构建结果中的 `layoutReport.pages[页码-1].source` 可找回原 JSON 页。
+| 参数 | 行为 |
+| --- | --- |
+| 不传参数或 `--mode auto` | 优先视觉检查，缺工具时自动改用静态检查 |
+| `--mode static` | 只做静态检查，不探测或启动外部工具 |
+| `--mode visual` | 必须渲染，缺少工具时返回 `PPT_QA_TOOL_MISSING` |
+| `--strict` | 保留原有行为，等同 `--mode visual --strict` |
+| `--mode auto --strict` | 允许降级，实际检查发现问题时仍返回 1 |
+
+每次在输出目录下新建 `qa-*` 目录并保存 `report.json`。先看 `data.mode` 和 `data.visualChecked`，再看 `data.passed`。通过只表示本次检查未发现问题。自动降级时 `missingTools` 列出找不到的程序，`visualChecked` 为 false，`pages[].image` 为 null。显式选择 static 时 `missingTools` 为空数组。
+
+- 静态模式检查 OOXML 结构、越界、占位符和直接定位的水平文本框是否大幅相交。框相交不代表文字一定重叠，静态检查无法判断实际换行、裁切或字体替换。
+- 视觉模式输出 PNG，比对 PDF 文字与源文件的文字、文本框。按 `reviewPages` 的页码（从 1 开始）查看 `pages[].image` 和 `pages[].findings`，同时检查 `warnings`。可用构建结果的 `layoutReport.pages[页码-1].source` 定位源 JSON 页。图片遮挡、旋转和分组对象、文字对比度仍需看图。LibreOffice 的排版可能与 PowerPoint 或 WPS 不同。
+
+仅处理可信的本地文件。无需 Python 或模型服务。渲染工具单次执行限时 120 秒，临时目录在结束后清理，源文件保持不变。报告和预览可能包含内部资料，按原稿保管。
 
 | 结果 | 退出码 | JSON |
 | --- | --- | --- |
-| 检查完成 | 0 | `data.passed` 表示是否未检出问题，默认发现问题仍返回报告 |
+| 检查完成 | 0 | 查看 `data.passed`，非严格模式发现问题仍返回报告 |
 | 严格模式发现问题或校验警告 | 1 | `PPT_QA_REVIEW_REQUIRED`，报告在 `error.details` |
-| 缺少本机程序 | 2 | `PPT_QA_TOOL_MISSING`，不能视为通过 |
+| 要求视觉检查但缺少工具 | 2 | `PPT_QA_TOOL_MISSING` |
 | 输入、转换或输出失败 | 2 | `PPT_QA_FAILED` 或参数错误 |
-
-检查使用 PDF 文字位置与原文件的文字内容、文本框进行比对。相邻行距、同字重复、旋转和分组、字体替换等可能导致误报或漏报。图片遮挡、颜色对比度及图表细节仍需查看 PNG。LibreOffice 的结果可能与 PowerPoint 或 WPS 不同。
 
 配套的 `pptx` Skill（含 12 种页面类型 JSON 规范、中英文排版与视觉设计参考、`pptxgenjs` 进阶避坑及模板编辑指南）随包提供在 `skills/pptx/` 中，可通过 `engineer-cli --yes skills install pptx` 安装到 TRAE。
 

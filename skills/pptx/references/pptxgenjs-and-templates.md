@@ -78,7 +78,7 @@ engineer-cli --json ppt inspect ./output.pptx
 engineer-cli --json ppt qa output.pptx --out-dir previews
 ```
 
-1. 仅对可信的本地文件运行。需要 PATH 中的 soffice、pdftotext、pdftoppm。缺少工具时说明 `PPT_QA_TOOL_MISSING`，可运行 inspect 和 validate 做内容与文件检查，不可冒充视觉验收。
-2. 默认从 data 读报告，若用了 --strict 且返回 PPT_QA_REVIEW_REQUIRED，从 error.details 读报告。按页查看 image、findings 与 warnings。PPT_RENDER_OVERLAP 表示词框大幅相交，PPT_RENDER_OUTSIDE 指向页边界，PPT_RENDER_OVERFLOW 指向疑似文本框溢出，PPT_RENDER_TEXT_MISSING 表示 PDF 文字层未找到部分原文。先查看 PNG 排除字体替换或解析误差。
+1. 仅对可信的本地文件运行。默认自动检测 soffice、pdftotext、pdftoppm。若 mode 为 static，核对 findings 和 warnings，PPT_STATIC_FRAME_OVERLAP 表示文本框相交，需结合源稿复核。可正常交付静态检查合格的文件，注明未渲染，不要求安装软件。只有 visual 模式生成 PNG。用户指定必须生成预览时用 --mode visual。只加 --strict 也要求渲染，允许静态降级的严格检查请显式加 --mode auto --strict。
+2. 默认从 data 读报告，若用了 --strict 且返回 PPT_QA_REVIEW_REQUIRED，从 error.details 读报告。按页查看 image、findings 与 warnings。PPT_RENDER_OVERLAP 表示词框大幅相交，PPT_RENDER_OUTSIDE 指向页边界，PPT_RENDER_OVERFLOW 指向疑似文本框溢出，PPT_RENDER_TEXT_MISSING 表示 PDF 文字层未找到部分原文。有预览时先查看 PNG 排除字体替换或解析误差。
 3. 对标准稿按 `layoutReport.pages[页码-1].source` 找回输入页（从 1 开始）。把超长条目分成多个完整短句、减少本页项目或切换版式，保持事实、数值、单位与顺序。自定义页可以调整框的位置或尺寸。确认有权限才改已有文件，优先修改工作副本，避免覆盖模板或原稿。
-4. 重新 build 到新文件并再次 qa。分页可能变化，使用新报告核对全部受影响页面，比较修改前后的 PNG。未改善时报告剩余问题和路径，勿无限重试。检查图片是否遮挡标题、图表标签是否挤压、页脚是否清晰、背景对比度是否足够。区分自动检查与实际目检。
+4. 重新 build 到新文件并再次 qa。分页可能变化，使用新报告核对全部受影响页面，比较修改前后的报告和可用预览。未改善时报告剩余问题和路径，勿无限重试。检查图片是否遮挡标题、图表标签是否挤压、页脚是否清晰、背景对比度是否足够。区分自动检查与实际目检。
