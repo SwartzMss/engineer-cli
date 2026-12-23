@@ -11,65 +11,39 @@ metadata:
 
 `pptx` 是内置于 `engineer-cli` 的原生 PowerPoint 工作流 Skill。所有确定性构建、主题色注入、OOXML 校验、内容提取和拆包/打包均由 `engineer-cli --json ppt ...`（纯 TypeScript，零 Python 依赖）完成，产出可在 PowerPoint / WPS / Keynote 中直接编辑的原生 `.pptx` 文件。
 
-## 任务路由
+## 默认新建演示稿
 
-先通过 `engineer-cli ppt --help` 与子命令 `--help` 核对当前安装版本的参数选项；所有 CLI 调用将 `--json` 放在 `ppt` 命令域之前，读取单行 JSON Envelope 的 `status`、`data` 与 `error.code`。
+1. 从需求或材料中提炼受众、结论和证据，每页只讲一件事。保留数据、单位和来源，缺少数据时不用图表。不要生成坐标或脚本。
+2. 写一个 UTF-8 的 `deck.json`，整稿使用 `layout_id`。示例和全部槽位见下方。只需执行一次 `engineer-cli --json ppt build --input deck.json --out output.pptx`。
+3. 检查 `status`、`data.validation.warnings` 和 `data.layoutReport`。成功时交付文件并说明自动拆页情况。遇到 `PPT_SPEC_INVALID` 按零基字段路径修改对应槽位，长内容分成多项，不删事实。若有占位符先修正。字体替换或重要外发场合建议渲染复核，勿声称已经目检。
 
-| 任务 | 推荐路径 | 详细参考 |
-| :--- | :--- | :--- |
-| **从零制作新 PPT（默认推荐）** | 规划大纲 → 编写声明式 `deck.json` → `engineer-cli --json ppt build` | [deck-schema.md](references/deck-schema.md) |
-| **选色、排版与防“AI 模板味”** | 先跑 `engineer-cli --json ppt themes` 选定贴合主题的配色，再按规范编排页面 | [design-and-typography.md](references/design-and-typography.md) |
-| **读取 / 汇总现有 `.pptx` / `.potx`** | `engineer-cli --json ppt inspect <file.pptx>`（自动提取文本、表格、图表、图片 alt 与演讲者备注） | 本文件 |
-| **超定制自由排版（原生 `pptxgenjs` 脚本）** | 编写 Node 脚本输出 `.pptx` → `engineer-cli --json ppt theme` 注入主题并修复兼容问题 → `ppt validate` | [pptxgenjs-and-templates.md](references/pptxgenjs-and-templates.md) |
-| **修改已有 `.pptx` 或套用公司 `.potx` 模板** | `ppt inspect` 摸底 → `ppt unpack` 拆包 → 编辑 `ppt/slides/slideN.xml` → `ppt pack` 打包 → `ppt validate` | [pptxgenjs-and-templates.md](references/pptxgenjs-and-templates.md) |
-
-## 默认制作流程（声明式 JSON → 原生 `.pptx`）
-
-### 1. 明确目标与叙事结构
-- 先明确**受众、场景（现场汇报 vs 离线预读）与页数目标**（现场汇报通常按 1.5–2 分钟/页规划）。
-- 采用**金字塔结构**：封面 → 核心结论/执行摘要 → 分章节论证（每页只讲一个核心信息）→ 行动项与总结。
-- 避免连续多页重复同一种版式：在 `bullets`、`two-column`、`cards`、`metrics`、`timeline`、`table`、`chart`、`image` 之间合理交替。
-
-### 2. 选择贴合主题的配色与字体
-```bash
-engineer-cli --json ppt themes
-```
-- 根据主题气质挑选内置预设（共 10 套，如 `midnight-executive`、`teal-trust`、`forest-moss`、`warm-terracotta`、`charcoal-minimal` 等），或在 `deck.json` 中提供自定义 12 槽位主题色（全部为 6 位十六进制，不带 `#`）。
-- 中文演示稿优先使用 `Microsoft YaHei` / `PingFang SC` / `Noto Sans SC`；英文演示稿优先使用 `Calibri` / `Arial` / `Cambria`（避免 `Aptos`）。
-
-### 3. 编写 `deck.json` 并一键构建与校验
-按 [deck-schema.md](references/deck-schema.md) 写出结构化 JSON，然后运行：
-
-```bash
-engineer-cli --json ppt build --input deck.json --out output.pptx
+```json
+{"title":"研发周报","slides":[
+  {"layout_id":"cover","title":"研发周报","subtitle":"本周交付与风险"},
+  {"layout_id":"cards","title":"上线前还需两项确认","items":[
+    {"title":"功能验证","body":"测试组复核关键路径"},
+    {"title":"回退演练","body":"发布负责人验证回退脚本"}]}
+]}
 ```
 
-`ppt build` 会自动完成以下工作：
-- 用 Zod 严格校验全部字段、配色格式与引用图片路径；
-- 生成结构化原生元素（真实文本框 `isTextBox: true`、原生可编辑表格与图表、章节分组、演讲者备注）；
-- 自动把 12 槽位主题色写入 `ppt/theme/theme1.xml`，修复 `pptxgenjs` 常见的 `<c:crossesAt val="autoZero"/>` 图表兼容问题，并清理影响云端协作的 ZIP 目录项；
-- 落盘前自动执行 OOXML 校验并在 `data.validation` 中返回结果。
+顶层只填 `title`（最多 80）、`slides` 和可选 `theme`（默认 midnight-executive，也可用 teal-trust 或 charcoal-minimal）。每页必填 `layout_id`、`title`（建议 20 字内，上限 28），可加 `notes`（≤4000，拆页后只保留在第一页）。正文槽位单行。长度按 UTF-16 计，容量不足时还需精简。
 
-## 必做质量检查（QA）
+| layout_id | 其他字段 | 每页上限 |
+| --- | --- | --- |
+| cover / section / closing | 可选 subtitle ≤64 | 单页 |
+| agenda / bullets | items 为字符串数组，每条建议 ≤45，上限 100 | 6 / 5 |
+| image-text | 同 bullets，另填 path（相对 JSON 的图片路径），可选 alt ≤120 | 4 |
+| comparison | items 为两个 {title,body} | 固定 2 |
+| cards / metrics / timeline | items 为 {title,body} 数组，指标值放 title | 4 / 3 / 5 |
+| chart | title ≤20，chartType 选 col、bar、line，categories 为 1–8 个短标签（≤6），series 为 1–3 个 {name,values}（名称≤10，数字数组与标签等长） | 单页 |
 
-每次生成或修改 `.pptx` 后，必须至少完成前两步检查：
+对象项 title ≤18，body 建议 ≤45、上限 120。非对比列表可给 1–60 项，程序按顺序拆页，整稿最多 200 页。不要混用 type 和 layout_id。
 
-### 1. 内容检查（Content QA，必做）
-```bash
-engineer-cli --json ppt inspect output.pptx
-```
-- 核对 `data.markdown` 的页序、标题、正文、表格、图表数据和演讲者备注是否完整准确、无错别字。
-- 检查 `data.placeholderMatches` 必须为空数组（无残留 `TODO`、`XXX`、`Lorem ipsum`、`[insert...]` 或母版占位文字）。
+## 其他任务
 
-### 2. 文件完整性检查（File QA，必做）
-```bash
-engineer-cli --json ppt validate output.pptx --strict
-```
-- 确保 `data.valid` 为 `true`（`errorCount === 0`），并排查 `data.warnings`（尤其是 `PPT_OFF_CANVAS_SHAPE` 元素越界和 `PPT_PLACEHOLDER_TEXT` 占位符残留）。
-- 发现错误时根据每条 `error.fix` 修改 `deck.json` 或生成脚本后重新构建，不要手改坏掉的二进制包。
-
-### 3. 视觉检查（Visual QA，本机安装了 LibreOffice 时强烈建议）
-若本机具备 `soffice` 与 `pdftoppm`，可将 `.pptx` 转为 PDF 再逐页渲染图片查看是否存在文字溢出、重叠、对比度不足或对齐偏差；具体命令见 [pptxgenjs-and-templates.md](references/pptxgenjs-and-templates.md)。
+- 表格、自定义主题或自由排版才使用 [进阶 type 格式](references/deck-schema.md) 和 [设计规范](references/design-and-typography.md)。可用 `engineer-cli --json ppt themes` 查预设。
+- 读取用 `engineer-cli --json ppt inspect input.pptx`。修改模板、编写脚本和渲染预览参考 [模板指南](references/pptxgenjs-and-templates.md)。修改后用 `ppt inspect` 核对内容，并用 `ppt validate output.pptx --strict` 检查文件。严格模式仍需单独看 warnings。
+- 版本或参数不明时查 `engineer-cli ppt build --help`。
 
 ## 安全与边界
 

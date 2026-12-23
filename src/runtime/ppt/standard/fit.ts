@@ -1,0 +1,69 @@
+import type { CustomElement } from "../schema.js";
+
+export interface Box { x: number; y: number; w: number; h: number }
+export class CapacityError extends Error {}
+
+// Estimate em advances without requiring OS font files. Reserve space for
+// fallback fonts, punctuation and paragraph leading. Keep Latin words intact.
+function lines(text: string, width: number): number {
+  let count = 1;
+  let used = 0;
+  for (const token of text.match(/[a-zA-Z0-9_]+|./gu) ?? []) {
+    let advance = 0;
+    for (const c of token) {
+      advance += /[MW@%]/.test(c) ? 1.1 : /[A-Z]/.test(c) ? 0.84 :
+        /[a-z0-9]/.test(c) ? 0.68 : c === " " ? 0.4 : 1.1;
+    }
+    if (advance > width) return Infinity;
+    if (used + advance > width) {
+      count++;
+      used = 0;
+    }
+    used += advance;
+  }
+  return count;
+}
+
+export class Canvas {
+  readonly elements: CustomElement[] = [];
+  private readonly content: Box[] = [];
+  reductions = 0;
+
+  // Decorative backgrounds may intentionally sit beneath text.
+  private reserve(box: Box, decorative = false) {
+    const { x, y, w, h } = box;
+    if (!(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 13.333 && y + h <= 6.95)) {
+      throw new Error("Standard layout exceeds the safe canvas");
+    }
+    if (decorative) return;
+    if (this.content.some(b => x < b.x + b.w - 1e-6 && b.x < x + w - 1e-6 &&
+      y < b.y + b.h - 1e-6 && b.y < y + h - 1e-6)) {
+      throw new Error("Overlapping standard layout slots");
+    }
+    this.content.push(box);
+  }
+
+  rect(box: Box, fill: string) {
+    this.reserve(box, true);
+    this.elements.push({ kind: "shape", shape: "rect", ...box, fill, lineColor: fill, lineWidth: 0 });
+  }
+
+  image(box: Box, path: string, alt: string) {
+    this.reserve(box);
+    this.elements.push({ kind: "image", ...box, path, alt, fit: "contain" });
+  }
+
+  text(field: string, text: string, box: Box, size: number, min: number, color: string, bold = false, valign: "middle" | "top" = "middle") {
+    this.reserve(box);
+    for (let pt = size; pt >= min; pt--) {
+      const rows = lines(text, box.w * 72 * 0.93 / pt);
+      if (rows * pt * 1.55 > box.h * 72) continue;
+      if (pt < size) this.reductions++;
+      this.elements.push({
+        kind: "text", ...box, text, color, fontSize: pt, bold, margin: 0, valign,
+      });
+      return;
+    }
+    throw new CapacityError(`${field} does not fit at ${min}pt. Shorten this slot or split the item.`);
+  }
+}

@@ -27,7 +27,7 @@ export function registerDomain(program: Command): void {
     .description(
       "Build a native editable .pptx from a declarative JSON deck spec with theme injection and OOXML validation.",
     )
-    .option("--input <path>", "Path to declarative deck JSON file.")
+    .option("--input <path>", "Deck JSON: layout_id for fixed layouts with automatic pagination, or type for advanced slides.")
     .option("--out <path>", "Output .pptx file path.")
     .option(
       "--theme <preset-or-json>",

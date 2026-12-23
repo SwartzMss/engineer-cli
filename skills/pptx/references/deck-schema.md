@@ -1,3 +1,5 @@
+> 默认新建请用 [固定版式](../SKILL.md)。本文为进阶 type 格式，整稿只选一种格式。
+
 # 声明式 `deck.json` 规范（`engineer-cli ppt build`）
 
 `engineer-cli --json ppt build --input deck.json --out out.pptx` 接收一份结构化 JSON，自动生成原生可编辑 PowerPoint `.pptx`。相比手写底层坐标脚本，声明式 JSON 消除了 `pptxgenjs` 常见的格式损坏风险。

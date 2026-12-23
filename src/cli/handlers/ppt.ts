@@ -161,7 +161,7 @@ export async function handlePptBuild(options: PptBuildCommandOptions) {
       ? "PPT_SPEC_INVALID"
       : "PPT_BUILD_FAILED";
     throw new CliError(code, message, {
-      hint: "Inspect the deck JSON against skills/pptx/references/deck-schema.md and verify referenced image paths.",
+      hint: "Check layout_id slots in skills/pptx/SKILL.md or type fields in skills/pptx/references/deck-schema.md. Verify image paths.",
       exitCode: 2,
     });
   }
