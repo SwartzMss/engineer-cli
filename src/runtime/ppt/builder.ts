@@ -13,9 +13,20 @@
  */
 
 import { access, mkdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, isAbsolute, resolve } from "node:path";
 import JSZip from "jszip";
-import PptxGenJSModule from "pptxgenjs";
+import type PptxGenJSModule from "pptxgenjs";
+import { applyThemeToZip, xmlEscape } from "./ooxml.js";
+import {
+  deckSpecSchema,
+  type BulletItem,
+  type CustomElement,
+  type DeckSpec,
+  type SlideSpec,
+} from "./schema.js";
+import { resolveTheme, type CustomThemeInput, type PptTheme } from "./themes.js";
+import { validatePptxBuffer, type ValidateResult } from "./validate.js";
 
 type PptxGenInstance = InstanceType<typeof PptxGenJSModule.default>;
 type PptxSlide = PptxGenJSModule.default.Slide;
@@ -28,24 +39,18 @@ type PptxChartOpts = PptxGenJSModule.default.IChartOpts;
 type PptxChartName = PptxGenJSModule.default.CHART_NAME;
 type PptxShapeName = PptxGenJSModule.default.SHAPE_NAME;
 
+const require = createRequire(import.meta.url);
+
 function createPptxGen(): PptxGenInstance {
-  const Ctor = (
-    typeof PptxGenJSModule === "function"
-      ? PptxGenJSModule
-      : PptxGenJSModule.default
-  ) as unknown as new () => PptxGenInstance;
+  // pptxgenjs@4.0.1 exposes `"import": "./dist/pptxgen.es.js"` without `"type": "module"`,
+  // which throws SyntaxError on Node 18.x (no automatic module syntax detection).
+  // Resolving via createRequire loads `"require": "./dist/pptxgen.cjs.js"` cleanly on Node 18+.
+  const loaded = require("pptxgenjs") as
+    | (new () => PptxGenInstance)
+    | { default: new () => PptxGenInstance };
+  const Ctor = typeof loaded === "function" ? loaded : loaded.default;
   return new Ctor();
 }
-import { applyThemeToZip, xmlEscape } from "./ooxml.js";
-import {
-  deckSpecSchema,
-  type BulletItem,
-  type CustomElement,
-  type DeckSpec,
-  type SlideSpec,
-} from "./schema.js";
-import { resolveTheme, type CustomThemeInput, type PptTheme } from "./themes.js";
-import { validatePptxBuffer, type ValidateResult } from "./validate.js";
 
 interface CanvasMetrics {
   readonly layoutName: string;
