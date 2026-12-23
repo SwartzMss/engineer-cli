@@ -320,6 +320,32 @@ export const deckSpecSchema = z.object({
   footer: z.string().trim().optional(),
   showSlideNumbers: z.boolean().optional(),
   slides: z.array(slideSpecSchema).min(1).max(200),
+}).superRefine(({ slides }, ctx) => {
+  slides.forEach((slide, i) => {
+    const issue = (message: string, ...path: (string | number)[]) =>
+      ctx.addIssue({ code: "custom", path: ["slides", i, ...path], message });
+    if (slide.type === "chart") {
+      const scatter = slide.chartType === "scatter";
+      const n = (scatter ? slide.series[0]?.xValues : slide.categories)?.length ??
+        slide.series[0]!.values.length;
+      slide.series.forEach((series, j) => {
+        if (series.values.length !== n) issue(`Expected ${n} values to match the axis.`, "series", j, "values");
+        if (series.xValues && (!scatter || series.xValues.length !== n ||
+          series.xValues.some((v, k) => v !== (slide.series[0]?.xValues?.[k] ?? k + 1)))) {
+          issue("Use a shared X axis on scatter charts only.", "series", j, "xValues");
+        }
+      });
+      if (scatter && slide.categories) issue("Use xValues for scatter charts.", "categories");
+      if (slide.commentary?.body && slide.commentary.items?.length)
+        issue("Choose body or items.", "commentary");
+    }
+    if (slide.type === "bullets") {
+      if (slide.image && slide.callout) issue("Choose image or callout.", "callout");
+      if (slide.callout?.text && slide.callout.items?.length) issue("Choose text or items.", "callout");
+    }
+    if (slide.type === "image" && slide.layout === "full" && slide.items?.length)
+      issue("Remove full layout or move items to another slide.", "layout");
+  });
 });
 
 export type DeckSpec = z.infer<typeof deckSpecSchema>;

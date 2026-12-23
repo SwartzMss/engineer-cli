@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- `ppt build` 新增固定版式 `layout_id`（内置 pptx Skill 默认使用），自动缩字、按项分页并回读输出，标准模式返回 `data.layoutReport`。旧 `type` 格式仍可用。图表轴与数据长度不匹配、散点图 X 轴不一致、全幅图片带列表、要点页同时指定图片和侧栏、侧栏同时给正文与列表等会丢失内容的输入现在返回 `PPT_SPEC_INVALID`（退出码 2），请按字段提示拆开或修正。
+
 - 新增纯 TypeScript 实现的 `ppt` 命令域（`ppt themes`、`ppt build`、`ppt inspect`、`ppt validate`、`ppt theme`、`ppt unpack`、`ppt pack`）及内置 `pptx` TRAE Skill：基于 `pptxgenjs` + `jszip`、零 Python 依赖，支持声明式 JSON 生成 12 种原生可编辑页面、10 套主题色板自动注入 `theme1.xml`、纯 TS 提取文本/表格/图表/备注与占位符残留、OOXML 与 PowerPoint 兼容陷阱校验及防 Zip Slip 模板拆包/打包，并接入统一 JSON 输出与使用统计。
 
 - 新增纯 TypeScript 实现的 `review` 命令域（`review prepare`、`review finalize`、`review extract-patch`）及内置 `code-review` TRAE Skill，支持 MR diff 与全仓审查、固定提交证据与反证核验、原生 C/C++（QNX / Android Native / T-Box）上下文收集、SARIF 导入、静态分析及 Markdown / SARIF / GitLab MR 评论输出，不再依赖 Python，并接入统一 JSON 输出与使用统计。

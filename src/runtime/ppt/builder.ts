@@ -17,6 +17,9 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, resolve } from "node:path";
 import JSZip from "jszip";
 import type PptxGenJSModule from "pptxgenjs";
+import { planStandard, type LayoutReport } from "./standard/plan.js";
+import { verifyStandard } from "./standard/verify.js";
+import { isStandard } from "./standard/schema.js";
 import { applyThemeToZip, xmlEscape } from "./ooxml.js";
 import {
   deckSpecSchema,
@@ -1548,13 +1551,15 @@ export interface BuildDeckResult {
   readonly mendedAutoZeroCount: number;
   readonly strippedDirectoryEntries: number;
   readonly validation: ValidateResult;
+  readonly layoutReport?: LayoutReport;
 }
 
 export async function buildDeckFromSpec(
   rawSpec: unknown,
   options: BuildDeckOptions,
 ): Promise<BuildDeckResult> {
-  const parsed = deckSpecSchema.safeParse(rawSpec);
+  const standard = isStandard(rawSpec) ? planStandard(rawSpec, options.themeOverride) : undefined;
+  const parsed = deckSpecSchema.safeParse(standard?.deck ?? rawSpec);
   if (!parsed.success) {
     const details = parsed.error.issues
       .slice(0, 6)
@@ -1566,7 +1571,7 @@ export async function buildDeckFromSpec(
   const deck = parsed.data;
   const layoutKey = deck.layout ?? "16x9";
   const metrics = createMetrics(layoutKey);
-  const theme = resolveTheme(
+  const theme = standard?.theme ?? resolveTheme(
     options.themeOverride ?? (deck.theme as string | CustomThemeInput | undefined),
   );
 
@@ -1627,6 +1632,10 @@ export async function buildDeckFromSpec(
     );
   }
 
+  if (standard && validation.warnings.some(w => w.code === "PPT_OFF_CANVAS_SHAPE")) {
+    throw new Error("Standard slide extends outside the canvas.");
+  }
+  if (standard) await verifyStandard(finalBuffer, resolvedOut, deck);
   await mkdir(dirname(resolvedOut), { recursive: true });
   await writeFile(resolvedOut, finalBuffer);
 
@@ -1644,5 +1653,6 @@ export async function buildDeckFromSpec(
     mendedAutoZeroCount: themeApplied.mendedAutoZeroCount,
     strippedDirectoryEntries: themeApplied.strippedDirectoryEntries,
     validation,
+    ...(standard ? { layoutReport: standard.report } : {}),
   };
 }

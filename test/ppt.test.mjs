@@ -442,3 +442,82 @@ test("ppt build rejects invalid hex color with '#' and ppt unpack blocks Zip Sli
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("fixed layouts preserve slots, paginate, shrink and export native charts on the real CLI", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ppt-fixed-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const input = join(dir, "input.json");
+  const output = join(dir, "out.pptx");
+  await writeFile(join(dir, "logo.png"), TINY_PNG);
+  const items = Array.from({ length: 4 }, (_, i) => ({ title: "方向" + i, body: "正文" + i }));
+  const lines = Array.from({ length: 12 }, (_, i) => `记录${i}：研发 & 构建 CI`);
+  const slides = [
+    { layout_id: "cover", title: "项目汇报", subtitle: "迭代进展" },
+    { layout_id: "agenda", title: "目录", items: ["目标", "计划"] },
+    { layout_id: "section", title: "背景" },
+    { layout_id: "comparison", title: "比较", items: items.slice(0, 2) },
+    { layout_id: "cards", title: "三列", items: items.slice(0, 3) },
+    { layout_id: "cards", title: "四宫格", items },
+    { layout_id: "metrics", title: "指标", items: [{ title: "99.9%", body: "成功率" }] },
+    { layout_id: "timeline", title: "时间轴", items },
+    { layout_id: "image-text", title: "示意图", path: "logo.png", items: ["说明"] },
+    { layout_id: "bullets", title: "项".repeat(28), items: lines, notes: "仅在首页" },
+    { layout_id: "chart", title: "构建", chartType: "col", categories: ["甲", "乙"],
+      series: [{ name: "次数", values: [1, 2] }, { name: "目标", values: [3, 4] }] },
+    { layout_id: "closing", title: "下一步" },
+  ];
+  await writeFile(input, JSON.stringify({ title: "周报", theme: "teal-trust", slides }));
+  const built = runJson(["ppt", "build", "--input", input, "--out", output]);
+  assert.equal(built.exitCode, 0, JSON.stringify(built.payload.error));
+  const { layoutReport, validation, slideCount, theme } = built.payload.data;
+  assert.equal(theme.id, "teal-trust");
+  assert.equal(validation.warningCount, 0);
+  assert.equal(slideCount, 14);
+  assert.equal(layoutReport.slidesSplit, 2);
+  assert.ok(layoutReport.fontReduced > 0);
+  assert.deepEqual(layoutReport.pages.slice(4, 6).map(p => p.layout), ["cards-grid-3", "cards-grid-4"]);
+  const read = runJson(["ppt", "inspect", output]).payload.data.slides;
+  assert.deepEqual(read.flatMap(p => p.texts).filter(x => x.startsWith("记录")), lines);
+  assert.equal(read.filter(p => p.notes?.includes("仅在首页")).length, 1);
+  assert.equal(read[8].images.length, 1);
+  assert.deepEqual(read[12].charts[0].categories, ["甲", "乙"]);
+});
+
+test("fixed mode rejects unsafe input and legacy ambiguous fields without overwriting output", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ppt-invalid-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const input = join(dir, "deck.json");
+  const out = join(dir, "existing.pptx");
+  await writeFile(out, "original");
+  for (const slide of [
+    { layout_id: "cover", title: "A", x: 3 },
+    { layout_id: "bullets", title: "A", items: ["W".repeat(96)] },
+    { layout_id: "chart", title: "A", chartType: "line", categories: ["Q1", "Q2"],
+      series: [{ name: "CI", values: [1] }] },
+    { type: "image", title: "A", layout: "full", image: { path: "demo.png" }, items: ["lost"] },
+    { type: "bullets", title: "A", items: ["A"], callout: { text: "B", items: ["C"] } },
+  ]) {
+    await writeFile(input, JSON.stringify({ title: "A", slides: [slide] }));
+    const res = runJson(["ppt", "build", "--input", input, "--out", out]);
+    assert.equal(res.exitCode, 2);
+    assert.equal(res.payload.error.code, "PPT_SPEC_INVALID");
+    assert.match(res.payload.error.message, /slides\.0/);
+    assert.equal(await readFile(out, "utf8"), "original");
+  }
+});
+
+test("long cards switch to rows or split without losing duplicate content and original field paths", async () => {
+  const { planStandard } = await import("../dist/runtime/ppt/standard/plan.js");
+  const cards = n => ({ layout_id: "cards", title: "方案",
+    items: Array.from({ length: 4 }, () => ({ title: "相同标题", body: "中".repeat(n) })) });
+  const input = { title: "分析", slides: [cards(85), cards(120)] };
+  const { report, deck } = planStandard(input);
+  assert.equal(report.pages[0].layout, "cards-rows-4");
+  assert.ok(report.slidesSplit > 0);
+  const body = deck.slides.flatMap(s => s.elements)
+    .filter(e => e.kind === "text" && e.text.startsWith("中")).map(e => e.text);
+  assert.deepEqual(body, input.slides.flatMap(s => s.items.map(i => i.body)));
+  input.slides.push({ layout_id: "chart", title: "趋势", chartType: "line",
+    categories: ["Q1", "Q2"], series: [{ name: "构建", values: [42] }] });
+  assert.throws(() => planStandard(input), /slides\.2\.series\.0\.values/);
+});
