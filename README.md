@@ -160,7 +160,7 @@ engineer-cli --json review prepare --repo . --mode full --out-dir .review
 ]}
 ```
 
-运行 `engineer-cli --json ppt build --input deck.json --out report.pptx`。使用 [标准槽位](skills/pptx/SKILL.md) 时，整稿固定宽屏、微软雅黑和三套可选色板之一。CLI 按内容选择列数、尝试行式卡片、有限缩字并按条目拆页。输出的 `data.layoutReport` 提供新增页数 slidesSplit、缩字号槽位数 fontReduced 和每页来源 pages（source 从 1 开始）。写文件前检查内容框边界及相交情况，并回读文本、图片引用和图表数据。字体宽度采用保守估算，原生图表内部由 Office 排版，跨设备交付建议预览。槽位仍放不下时返回 `PPT_SPEC_INVALID`。
+运行 `engineer-cli --json ppt build --input deck.json --out report.pptx`。使用 [标准槽位](skills/pptx/SKILL.md) 时，整稿固定宽屏、微软雅黑和三套可选色板之一。CLI 按内容选择列数、尝试行式卡片、有限缩字并按条目拆页。优先采用可容纳内容的最少页数，再均衡每页条目数，例如 5 张短卡片按 3+2 分页。同页同类槽位采用都能放下的统一字号。输出的 `data.layoutReport` 提供新增页数 slidesSplit、缩字号槽位数 fontReduced 和每页来源 pages（source 从 1 开始）。写文件前检查内容框边界及相交情况，并回读文本、图片引用和图表数据。字体宽度采用保守估算，原生图表内部由 Office 排版，跨设备交付建议预览。槽位仍放不下时返回 `PPT_SPEC_INVALID`。
 
 原有 `type` 格式继续支持高级定制，不能与 `layout_id` 混用。以下是进阶工作流。
 

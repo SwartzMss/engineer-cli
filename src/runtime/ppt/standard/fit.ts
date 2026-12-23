@@ -27,7 +27,19 @@ function lines(text: string, width: number): number {
 export class Canvas {
   readonly elements: CustomElement[] = [];
   private readonly content: Box[] = [];
-  reductions = 0;
+  private readonly groups = new Map<string, { size: number; slots: { fontSize?: number }[] }>();
+
+  // Apply the smallest fitted size to peers only after the page is complete.
+  // Narrowing a fitted text size cannot invalidate the reserved rectangles.
+  alignFonts() {
+    let reductions = 0;
+    for (const { size, slots } of this.groups.values()) {
+      const fitted = Math.min(...slots.map(s => s.fontSize!));
+      if (fitted < size) reductions += slots.length;
+      for (const slot of slots) slot.fontSize = fitted;
+    }
+    return reductions;
+  }
 
   // Decorative backgrounds may intentionally sit beneath text.
   private reserve(box: Box, decorative = false) {
@@ -58,10 +70,14 @@ export class Canvas {
     for (let pt = size; pt >= min; pt--) {
       const rows = lines(text, box.w * 72 * 0.93 / pt);
       if (rows * pt * 1.55 > box.h * 72) continue;
-      if (pt < size) this.reductions++;
-      this.elements.push({
-        kind: "text", ...box, text, color, fontSize: pt, bold, margin: 0, valign,
-      });
+      const element = {
+        kind: "text" as const, ...box, text, color, fontSize: pt, bold, margin: 0, valign,
+      };
+      this.elements.push(element);
+      const key = [field.replace(/\[\d+\]/, "[]"), size, min, bold].join(":");
+      const group = this.groups.get(key) ?? { size, slots: [] };
+      group.slots.push(element);
+      this.groups.set(key, group);
       return;
     }
     throw new CapacityError(`${field} does not fit at ${min}pt. Shorten this slot or split the item.`);

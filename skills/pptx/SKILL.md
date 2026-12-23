@@ -37,7 +37,7 @@ metadata:
 | cards / metrics / timeline | items 为 {title,body} 数组，指标值放 title | 4 / 3 / 5 |
 | chart | title ≤20，chartType 选 col、bar、line，categories 为 1–8 个短标签（≤6），series 为 1–3 个 {name,values}（名称≤10，数字数组与标签等长） | 单页 |
 
-对象项 title ≤18，body 建议 ≤45、上限 120。非对比列表可给 1–60 项，程序按顺序拆页，整稿最多 200 页。不要混用 type 和 layout_id。
+对象项 title ≤18，body 建议 ≤45、上限 120。非对比列表可给 1–60 项，程序按顺序均衡拆页并统一同页同类文字的字号，整稿最多 200 页。不要混用 type 和 layout_id。
 
 ## 其他任务
 
