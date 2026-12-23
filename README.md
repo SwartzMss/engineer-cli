@@ -220,7 +220,9 @@ engineer-cli --json ppt qa output.pptx --out-dir previews --strict
 
 ## Agent Skill
 
-npm 包随附 `engineer-cli`、`code-review` 和 `pptx` 三个内置 Skill。安装 CLI 后，可将它们部署到 TRAE。
+npm 包随附 `engineer-cli`、`code-review`、`pptx` 和 `dev-wrapped` 四个内置 Skill。安装 CLI 后，可将它们部署到 TRAE。
+
+其中 `dev-wrapped` 为独立情绪价值复盘卡片 Skill（纯 Node.js、零外链离线可用），一期支持本地 Git 与只读 GitLab API，并预留了公司问题单系统的标准 JSON 扩展脚手架，可通过 `engineer-cli --yes skills install dev-wrapped` 安装。
 
 ### TRAE Skill 安装与管理
 

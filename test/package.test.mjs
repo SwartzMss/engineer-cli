@@ -28,6 +28,7 @@ test("npm package publishes the changelog, CLI runtime and bundled Skills", () =
     "CHANGELOG.md",
     "dist/**/*.js",
     "skills/code-review",
+    "skills/dev-wrapped",
     "skills/engineer-cli",
     "skills/pptx",
   ]);

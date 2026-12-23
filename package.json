@@ -19,6 +19,7 @@
     "CHANGELOG.md",
     "dist/**/*.js",
     "skills/code-review",
+    "skills/dev-wrapped",
     "skills/engineer-cli",
     "skills/pptx"
   ],

@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增独立 `dev-wrapped` TRAE Skill（纯 Node.js、零依赖、内网离线可用）：一期支持本地 Git 仓库与只读 GitLab API 采集，并内置统一 Provider 数据契约与问题单扩展脚手架，可一键生成支持脱敏切换的三皮肤交互式卡片（编程小票风 / 赛博终端风 / RPG 角色面板风 HTML & SVG）、终端小票及述职素材草稿。
+
 - 新增可选的 `ppt qa <file.pptx> --out-dir previews`，在本机用 LibreOffice 和 Poppler 渲染 PNG，按页报告文字越界、疑似溢出、重叠和缺字。每次独立保存 report.json 与预览图，`--strict` 在发现问题时返回 1。原有构建和文件校验无需安装这些工具。
 
 - 新增 `ppt build --template company.potx`，也支持宽屏 .pptx。标准版式可继承第一套母版、匹配的布局、主题字体与嵌入图片，返回 `data.templateReport`。请使用独立 .pptx 输出路径并移除 theme。新增纯 JS 依赖 `@xmldom/xmldom`，离线安装时一并缓存。不传模板的用法不变。

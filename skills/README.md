@@ -88,6 +88,12 @@ npm 安装不会自动修改 TRAE 用户目录。Skill 文件由 CLI 从当前 n
 - 用途：原生可编辑 PowerPoint（`.pptx` / `.potx`）制作、读取、主题注入、OOXML 校验与模板编辑工作流，调用 `engineer-cli --json ppt ...`（纯 TypeScript，零 Python 依赖）。
 - 覆盖声明式 `deck.json` 构建、10 套内置主题色板与中英文字体排版规范、`pptxgenjs` 进阶避坑及模板拆包/打包编辑指南。
 
+### dev-wrapped
+
+- 目录：`skills/dev-wrapped/`
+- 用途：工程师年度/阶段复盘与情绪价值卡片工作流（纯 Node.js，零外部依赖、零 Python 依赖、零外链 CDN），面向内网与离线场景。
+- 一期支持本地 Git 仓库与只读 GitLab API 采集，并内置统一 Provider 契约与问题单扩展脚手架，可生成可脱敏分享的多皮肤卡片（小票风 / 赛博终端风 / RPG 面板风 HTML & SVG）、终端文本小票及述职素材草稿。
+
 ## 设计约定
 
 - Skill 按平台或独立能力组织；Reference 按具体子命令、操作或工作流组织。
