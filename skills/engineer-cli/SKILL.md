@@ -52,7 +52,7 @@ engineer-cli <domain> <command> --help
 - `skills`：列出随包 Skill、检查安装状态，以及预览或执行 install、update 和 uninstall。
 - `preferences` 管理跨项目的个人协作偏好。用 `engineer-cli preferences --help` 查看 list、add、edit 和 remove 的用法。
 - `review`：面向内网/离线场景的只读代码审查命令域（`prepare`、`finalize`、`extract-patch`），支持固定提交证据校验、红蓝反证核验、原生 C/C++ 上下文收集及 Markdown/SARIF/GitLab 评论生成。用 `engineer-cli review --help` 查看子命令与参数。
-- `ppt`：原生 PowerPoint（`.pptx` / `.potx`）制作与处理命令域（`themes`、`build`、`inspect`、`validate`、`theme`、`unpack`、`pack`），纯 TypeScript 实现、零 Python 依赖。新建优先使用 `layout_id` 固定版式，制作、读取、校验或编辑 PPT 时配合 `pptx` Skill 使用；用 `engineer-cli ppt --help` 查看子命令与参数。
+- `ppt`：原生 PowerPoint（`.pptx` / `.potx`）制作与处理命令域（`themes`、`build`、`inspect`、`validate`、`theme`、`unpack`、`pack`），纯 TypeScript 实现、零 Python 依赖。新建优先使用 `layout_id` 固定版式，套用公司母版用 `ppt build --template`，制作、读取、校验或编辑 PPT 时配合 `pptx` Skill 使用；用 `engineer-cli ppt --help` 查看子命令与参数。
 
 ## 通用调用约定
 

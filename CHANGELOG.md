@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增 `ppt build --template company.potx`，也支持宽屏 .pptx。标准版式可继承第一套母版、匹配的布局、主题字体与嵌入图片，返回 `data.templateReport`。请使用独立 .pptx 输出路径并移除 theme。新增纯 JS 依赖 `@xmldom/xmldom`，离线安装时一并缓存。不传模板的用法不变。
+
 - 标准 PPT 在可容纳的最少页数内均衡分配条目，例如 5 张短卡片分成 3+2。同页同类文字统一字号，`fontReduced` 统计实际缩小的全部槽位。调整封面、列表、时间轴、双栏对比和指标页样式，JSON 无需更改。
 
 - `ppt build` 新增固定版式 `layout_id`（内置 pptx Skill 默认使用），自动缩字、按项分页并回读输出，标准模式返回 `data.layoutReport`。旧 `type` 格式仍可用。图表轴与数据长度不匹配、散点图 X 轴不一致、全幅图片带列表、要点页同时指定图片和侧栏、侧栏同时给正文与列表等会丢失内容的输入现在返回 `PPT_SPEC_INVALID`（退出码 2），请按字段提示拆开或修正。

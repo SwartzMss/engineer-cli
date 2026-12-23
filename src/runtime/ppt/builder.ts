@@ -19,6 +19,7 @@ import JSZip from "jszip";
 import type PptxGenJSModule from "pptxgenjs";
 import { planStandard, type LayoutReport } from "./standard/plan.js";
 import { verifyStandard } from "./standard/verify.js";
+import { loadTemplate, type TemplateReport } from "./standard/template.js";
 import { isStandard } from "./standard/schema.js";
 import { applyThemeToZip, xmlEscape } from "./ooxml.js";
 import {
@@ -1534,6 +1535,7 @@ async function renderSlide(
 export interface BuildDeckOptions {
   readonly outPath: string;
   readonly baseDir: string;
+  readonly templatePath?: string;
   readonly themeOverride?: string | CustomThemeInput;
 }
 
@@ -1551,14 +1553,33 @@ export interface BuildDeckResult {
   readonly mendedAutoZeroCount: number;
   readonly strippedDirectoryEntries: number;
   readonly validation: ValidateResult;
+  readonly templateReport?: TemplateReport;
   readonly layoutReport?: LayoutReport;
+}
+
+async function templateStep<T>(step: () => Promise<T>) {
+  try {
+    return await step();
+  } catch (error) {
+    throw new Error("Invalid PPT template: " + (error instanceof Error ? error.message : String(error)));
+  }
 }
 
 export async function buildDeckFromSpec(
   rawSpec: unknown,
   options: BuildDeckOptions,
 ): Promise<BuildDeckResult> {
-  const standard = isStandard(rawSpec) ? planStandard(rawSpec, options.themeOverride) : undefined;
+  const fixed = isStandard(rawSpec);
+  const template = options.templatePath !== undefined
+    ? await templateStep(async () => {
+        if (!fixed || options.themeOverride !== undefined ||
+            (rawSpec && typeof rawSpec === "object" && "theme" in rawSpec)) {
+          throw new Error("Templates require layout_id slides without theme or --theme.");
+        }
+        return loadTemplate(options.templatePath!, options.outPath);
+      })
+    : undefined;
+  const standard = fixed ? planStandard(rawSpec, options.themeOverride, template?.theme) : undefined;
   const parsed = deckSpecSchema.safeParse(standard?.deck ?? rawSpec);
   if (!parsed.success) {
     const details = parsed.error.issues
@@ -1618,6 +1639,8 @@ export async function buildDeckFromSpec(
 
   const zip = await JSZip.loadAsync(rawBuffer);
   const themeApplied = await applyThemeToZip(zip, theme);
+  const templateReport = template && standard
+    ? await templateStep(() => template.apply(zip, standard.report)) : undefined;
   const finalBuffer = await zip.generateAsync({
     type: "nodebuffer",
     compression: "DEFLATE",
@@ -1653,6 +1676,7 @@ export async function buildDeckFromSpec(
     mendedAutoZeroCount: themeApplied.mendedAutoZeroCount,
     strippedDirectoryEntries: themeApplied.strippedDirectoryEntries,
     validation,
+    ...(templateReport ? { templateReport } : {}),
     ...(standard ? { layoutReport: standard.report } : {}),
   };
 }
