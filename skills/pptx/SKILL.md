@@ -41,7 +41,11 @@ metadata:
 
 ## 排版验收和修正
 
-用户要求验收、准备正式交付或模板提示需复核时，针对可信的本地文件执行 `engineer-cli --json ppt qa output.pptx --out-dir previews`。依据 `data.passed` 判断，不能只看退出码。优先查看 `reviewPages`、`templateReport.reviewPages` 的并集对应的 PNG 和 findings，正式交付还要逐页看图。确认问题后，在允许修改的源 JSON 中分条、拆页或调整布局，保留事实和数字，再构建新文件并重跑 qa。详见[复测步骤](references/pptxgenjs-and-templates.md)。缺工具或无法看图时说明未完成的检查，不要宣称目检通过。
+对可信本地文件执行 `engineer-cli --json ppt qa output.pptx --out-dir previews`。先看 `data.mode`、`data.visualChecked`，再核对 `passed`、`warnings` 和各页 `findings`。不要只看退出码。
+
+- static 表示只完成静态检查。若没有待修问题，正常交付并说明未渲染预览，不要求用户安装软件，不尝试打开空的 image。用户明确要求预览时用 `--mode visual`，缺工具则说明限制。
+- visual 时优先查看 `reviewPages` 与 `templateReport.reviewPages` 并集对应的 PNG，正式交付逐页看图。工具执行失败时报告错误，不能当作静态通过。
+- 确认问题后，在允许修改的源 JSON 中分条、拆页或调整布局，保留事实和数字，再构建新文件并重跑 qa。详见[复测步骤](references/pptxgenjs-and-templates.md)。
 
 ## 用公司模板新建
 

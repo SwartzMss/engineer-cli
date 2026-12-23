@@ -218,17 +218,22 @@ export async function handlePptInspect(
   }
 }
 
-export async function handlePptQa(file: string, options: { outDir?: string; strict?: boolean }) {
+export async function handlePptQa(file: string, options: { outDir?: string; strict?: boolean; mode?: string }) {
   if (!file.toLowerCase().endsWith(".pptx") || !options.outDir?.trim()) {
     invalidArg("Specify a .pptx and a non-empty output directory.",
       "Run engineer-cli --json ppt qa report.pptx --out-dir previews");
   }
+  // Preserve the existing strict CI gate unless fallback is explicitly requested.
+  const mode = options.mode ?? (options.strict ? "visual" : "auto");
+  if (mode !== "auto" && mode !== "visual" && mode !== "static") {
+    invalidArg("Unknown ppt qa mode.", "Choose --mode auto, static or visual.");
+  }
   try {
-    const report = await qaPptx(file, options.outDir);
+    const report = await qaPptx(file, options.outDir, mode);
     if (options.strict && !report.passed) {
       throw new CliError("PPT_QA_REVIEW_REQUIRED", "Presentation requires review.", {
         exitCode: 1, details: report,
-        hint: "Review the PNGs listed in " + report.reportPath + " and correct the source deck.",
+        hint: "Review findings in " + report.reportPath + " and correct the source deck.",
       });
     }
     return report;
@@ -239,7 +244,7 @@ export async function handlePptQa(file: string, options: { outDir?: string; stri
       error instanceof Error ? error.message : String(error), {
         exitCode: 2,
         hint: unavailable
-          ? "Add soffice, pdftotext and pdftoppm to PATH. ppt validate alone does not perform visual checks."
+          ? "Use --mode auto for static fallback, or put soffice, pdftotext and pdftoppm on PATH for visual checks."
           : "Check ppt validate, the local render tools and output directory permissions.",
       });
   }

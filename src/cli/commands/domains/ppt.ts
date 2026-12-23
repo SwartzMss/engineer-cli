@@ -63,10 +63,11 @@ export function registerDomain(program: Command): void {
 
   const qa = ppt
     .command("qa")
-    .description("Render a trusted local .pptx to PNG and check PDF text positions with LibreOffice and Poppler.")
+    .description("Check a trusted local .pptx. Automatically use static checks when rendering tools are missing.")
     .argument("<file>", "Path to the .pptx file.")
-    .requiredOption("--out-dir <directory>", "Parent directory for a fresh qa-* folder with PNGs and report.json.")
-    .option("--strict", "Exit 1 on findings or validation warnings, retaining the report and images.");
+    .requiredOption("--out-dir <directory>", "Parent directory for a fresh qa-* folder with report.json and optional PNGs.")
+    .option("--mode <mode>", "auto, static or visual (default: auto, or visual with --strict).")
+    .option("--strict", "Exit 1 on findings or validation warnings. Use --mode auto --strict to allow fallback.");
 
   setCommandMetadata(qa, { name: "ppt qa", access: "local" });
   attachCommandAction(qa, async (_context, file: string) => {

@@ -3,14 +3,6 @@ import JSZip from "jszip";
 import type { InspectResult } from "./inspect.js";
 import type { ValidationIssue } from "./validate.js";
 
-interface Word {
-  x: number;
-  y: number;
-  right: number;
-  bottom: number;
-  text: string;
-}
-
 export interface Finding {
   code: string;
   message: string;
@@ -23,7 +15,7 @@ function coordinate(el: Element, key: string) {
   return Number(raw);
 }
 
-function readWord(el: Element): Word {
+function readWord(el: Element): TextFrame {
   return {
     x: coordinate(el, "xMin"), y: coordinate(el, "yMin"),
     right: coordinate(el, "xMax"), bottom: coordinate(el, "yMax"),
@@ -33,7 +25,7 @@ function readWord(el: Element): Word {
 
 // PDF extraction can interleave columns, split CJK lines or combine ligatures.
 // Compare glyph counts, not reading order. Ignore punctuation and whitespace.
-function missingText(expected: string[], words: Word[]) {
+function missingText(expected: string[], words: TextFrame[]) {
   const glyphs = (s: string) => s.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]/gu) ?? [];
   const counts = new Map<string, number>();
   for (const word of words) {
@@ -52,7 +44,7 @@ function missingText(expected: string[], words: Word[]) {
 
 // Normal font leading often makes consecutive line boxes touch. Require
 // substantial intersection in BOTH axes before asking for a visual check.
-function findOverlap(words: Word[]) {
+function findOverlap(words: TextFrame[], minimum = 1) {
   const sorted = [...words].sort((a, b) => a.y - b.y);
   for (const [i, a] of sorted.entries()) {
     for (let j = i + 1; j < sorted.length; j++) {
@@ -60,7 +52,7 @@ function findOverlap(words: Word[]) {
       if (b.y >= a.bottom) break;
       const dx = Math.min(a.right, b.right) - Math.max(a.x, b.x);
       const dy = Math.min(a.bottom, b.bottom) - b.y;
-      if (dx > Math.max(1, 0.2 * Math.min(a.right - a.x, b.right - b.x)) &&
+      if (dx > Math.max(minimum, 0.2 * Math.min(a.right - a.x, b.right - b.x)) &&
           dy > 0.45 * Math.min(a.bottom - a.y, b.bottom - b.y)) return [a, b] as const;
     }
   }
@@ -111,7 +103,7 @@ export async function readFrames(buffer: Buffer, inspected: InspectResult) {
   return frames;
 }
 
-function overflows(w: Word, frames: TextFrame[], width: number, height: number) {
+function overflows(w: TextFrame, frames: TextFrame[], width: number, height: number) {
   const token = normalize(w.text);
   if (token.length < 3) return false;
   const matches = frames.filter(f => f.text.includes(token));
@@ -129,6 +121,21 @@ function overflows(w: Word, frames: TextFrame[], width: number, height: number) 
     w.y < top - tolerance || w.bottom > bottom + tolerance;
 }
 
+// Without a renderer the rectangles are fractions of the slide, not PDF
+// points. Intersecting boxes are a review hint, not evidence of clipped text.
+export function analyzeStaticPages(inspected: InspectResult, warnings: ValidationIssue[], frames: TextFrame[][]) {
+  return inspected.slides.map((slide, i) => {
+    const findings: Finding[] = warnings.filter(w => w.part === slide.part);
+    const pair = findOverlap(frames[i] ?? [], 0.002);
+    if (pair) findings.push({
+      code: "PPT_STATIC_FRAME_OVERLAP",
+      message: "Text boxes intersect: " + pair.map(f => JSON.stringify(f.text.slice(0, 32))).join(" / "),
+      fix: "Review the boxes or run visual QA to check actual text positions.",
+    });
+    return { page: i + 1, findings };
+  });
+}
+
 export function analyzePages(xml: string, inspected: InspectResult, warnings: ValidationIssue[], frames: TextFrame[][] = []) {
   const doc = new DOMParser({ onError: (_, message) => { throw new Error(message); } })
     .parseFromString(xml, "application/xml");
@@ -142,7 +149,7 @@ export function analyzePages(xml: string, inspected: InspectResult, warnings: Va
     const height = coordinate(page, "height");
     const words = Array.from(page.getElementsByTagName("word"), readWord).filter(w => w.text.trim());
     const findings: Finding[] = warnings.filter(w => w.part === source.part);
-    const excerpt = (w: Word) => JSON.stringify(w.text.slice(0, 32));
+    const excerpt = (w: TextFrame) => JSON.stringify(w.text.slice(0, 32));
     const outside = words.find(w => w.x < -2 || w.y < -2 || w.right > width + 2 || w.bottom > height + 2);
     if (outside) findings.push({
       code: "PPT_RENDER_OUTSIDE", message: "Text crosses the slide edge: " + excerpt(outside),

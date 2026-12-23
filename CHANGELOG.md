@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- `ppt qa` 默认检测渲染工具，缺少工具时自动输出静态报告，无需安装办公软件。报告新增 mode、visualChecked、missingTools，静态模式的 pages[].image 为 null。依赖 PNG 的脚本请使用 `--mode visual`。仅传 `--strict` 仍强制视觉检查，允许降级时用 `--mode auto --strict`。不影响 ppt build。
+
 - 新增独立 `dev-wrapped` TRAE Skill（纯 Node.js、零依赖、内网离线可用）：一期支持本地 Git 仓库与只读 GitLab API 采集，并内置统一 Provider 数据契约与问题单扩展脚手架，可一键生成支持脱敏切换的三皮肤交互式卡片（编程小票风 / 赛博终端风 / RPG 角色面板风 HTML & SVG）、终端小票及述职素材草稿。
 
 - 新增可选的 `ppt qa <file.pptx> --out-dir previews`，在本机用 LibreOffice 和 Poppler 渲染 PNG，按页报告文字越界、疑似溢出、重叠和缺字。每次独立保存 report.json 与预览图，`--strict` 在发现问题时返回 1。原有构建和文件校验无需安装这些工具。
