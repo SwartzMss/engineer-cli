@@ -56,6 +56,7 @@ test("TRAE Skills can be listed, previewed, installed, updated, and safely unins
       [
         { name: "code-review", status: "not-installed" },
         { name: "engineer-cli", status: "not-installed" },
+        { name: "pptx", status: "not-installed" },
       ],
     );
     assert.equal(await isMissing(join(workspace, ".trae")), true);

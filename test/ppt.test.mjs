@@ -1,0 +1,444 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import JSZip from "jszip";
+
+const cliPath = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+// Valid 1x1 transparent PNG
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+function runJson(args) {
+  const result = spawnSync(process.execPath, [cliPath, "--json", ...args], {
+    encoding: "utf8",
+  });
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.ok(result.stdout.trim(), `Empty stdout. stderr=${result.stderr}`);
+  assert.equal(
+    result.stdout.trim().split(/\r?\n/).length,
+    1,
+    `Expected single-line JSON output, got:\n${result.stdout}`,
+  );
+  return {
+    exitCode: result.status,
+    stderr: result.stderr,
+    payload: JSON.parse(result.stdout.trim()),
+  };
+}
+
+test("ppt themes lists curated built-in palettes and Office-safe fonts", () => {
+  const res = runJson(["ppt", "themes"]);
+  assert.equal(res.exitCode, 0, res.stderr);
+  assert.equal(res.payload.status, "success");
+  assert.ok(Array.isArray(res.payload.data.themes));
+  assert.equal(res.payload.data.themes.length, 10);
+  const ids = res.payload.data.themes.map((t) => t.id);
+  assert.ok(ids.includes("midnight-executive"));
+  assert.ok(ids.includes("teal-trust"));
+  assert.ok(res.payload.data.safeFonts.cjk.includes("Microsoft YaHei"));
+  assert.ok(res.payload.data.safeFonts.latin.includes("Calibri"));
+});
+
+test("ppt build, inspect, validate, theme, unpack, and pack work end-to-end across all slide types", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "engineer-cli-ppt-"));
+  try {
+    const imgPath = join(dir, "diagram.png");
+    await writeFile(imgPath, TINY_PNG);
+
+    const spec = {
+      title: "Q4 Architecture Review",
+      author: "Platform Team",
+      subject: "Quarterly Engineering Update",
+      company: "Acme & Sons",
+      layout: "16x9",
+      theme: "teal-trust",
+      footer: "Platform Team · Q4",
+      showSlideNumbers: true,
+      slides: [
+        {
+          type: "cover",
+          section: "Overview",
+          tag: "Q4 BRIEFING",
+          title: "Platform Reliability & Velocity",
+          subtitle: "Zero-downtime migration and CI acceleration",
+          meta: "December 2026",
+          notes: "Opening framing for leadership.",
+        },
+        {
+          type: "section",
+          section: "Results",
+          label: "01",
+          title: "Key Delivery Metrics",
+          subtitle: "Measured across 1,400 production deployments",
+        },
+        {
+          type: "bullets",
+          title: "Incremental builds cut CI duration by 62%",
+          subtitle: "30-day rolling average on main",
+          items: [
+            { heading: "Remote cache hit rate 84%", detail: "Shared across all PR runners." },
+            "Sharded unit tests finish in under 4 minutes",
+          ],
+          callout: {
+            label: "IMPACT",
+            value: "-62%",
+            heading: "Median CI runtime",
+            text: "Developers merge 1.4x more PRs per day.",
+          },
+          notes: "Highlight cache hit rate.",
+        },
+        {
+          type: "two-column",
+          title: "Single-pass vs Targeted Red-Blue Review",
+          left: {
+            heading: "Single-pass",
+            items: ["Best for low-risk edits", "Minimal latency"],
+          },
+          right: {
+            heading: "Targeted Red-Blue",
+            tone: "accent",
+            items: ["Triggered on high-risk findings", "Machine-verified counter-evidence"],
+          },
+        },
+        {
+          type: "cards",
+          title: "Core Architecture Pillars",
+          columns: 2,
+          cards: [
+            { badge: "P1", stat: "0 Py", heading: "Pure TypeScript", body: "Runs on Node without Python." },
+            { badge: "P2", stat: "12", heading: "OOXML Checks", body: "Catches PowerPoint repair traps." },
+          ],
+        },
+        {
+          type: "metrics",
+          title: "Q4 Headline Metrics",
+          metrics: [
+            { value: "99.96%", label: "Availability", detail: "Zero P0 incidents", accent: true },
+            { value: "10.6m", label: "CI P95", detail: "Down from 28m" },
+            { value: "3.2x", label: "Deploy Frequency", detail: "Automated canary rollback" },
+          ],
+          takeaway: "Next quarter: extend remote cache to native C++ targets.",
+        },
+        {
+          type: "timeline",
+          title: "Three-Phase Rollout",
+          steps: [
+            { step: "01", date: "Jan", heading: "Shadow writes", detail: "Verify parity offline." },
+            { step: "02", date: "Feb", heading: "Canary rollout", detail: "Ramp 10% to 100%." },
+            { step: "03", date: "Mar", heading: "Decommission", detail: "Retire legacy cluster." },
+          ],
+        },
+        {
+          type: "table",
+          title: "Module Coverage Summary",
+          headers: ["Module", "Coverage", "Owner"],
+          rows: [
+            ["review", "94%", "Platform"],
+            ["ppt", "92%", "Tooling"],
+          ],
+          caption: "Measured from nightly CI.",
+        },
+        {
+          type: "chart",
+          title: "Quarterly Deployments by Track",
+          chartType: "col",
+          barGrouping: "stacked",
+          chartTitle: "Deployments / Quarter",
+          categories: ["Q1", "Q2", "Q3", "Q4"],
+          series: [
+            { name: "Backend", values: [18, 24, 35, 52] },
+            { name: "Frontend", values: [26, 31, 44, 68] },
+          ],
+          commentary: {
+            heading: "Takeaway",
+            items: ["Release throughput doubled in H2."],
+          },
+        },
+        {
+          type: "image",
+          title: "System Topology",
+          layout: "right",
+          image: { path: "./diagram.png", alt: "Production topology diagram", fit: "contain" },
+          items: ["Stateless API tier", "Read-only verification pipeline"],
+          caption: "Figure 1: Logical deployment layout.",
+        },
+        {
+          type: "custom",
+          title: "Custom Canvas Slide",
+          elements: [
+            {
+              kind: "shape",
+              shape: "roundRect",
+              x: 0.6,
+              y: 1.5,
+              w: 4.0,
+              h: 1.6,
+              fill: "F2F9FA",
+              lineColor: "CBE4E8",
+              rectRadius: 0.08,
+              text: "Custom Rounded Box",
+            },
+            {
+              kind: "text",
+              text: "Precisely positioned note",
+              x: 5.0,
+              y: 1.6,
+              w: 4.2,
+              h: 0.6,
+              fontSize: 14,
+              bold: true,
+              color: "028090",
+            },
+          ],
+        },
+        {
+          type: "closing",
+          section: "Next Steps",
+          title: "Decision & Next Steps",
+          subtitle: "Confirm Q1 pilot repositories by Friday",
+          nextSteps: ["Upgrade CLI across 3 core repos", "Enable automated QA gate"],
+          contact: "tools@example.com",
+        },
+      ],
+    };
+
+    const specPath = join(dir, "deck.json");
+    const deckPath = join(dir, "out", "q4-review.pptx");
+    await writeFile(specPath, JSON.stringify(spec, null, 2), "utf8");
+
+    // 1. Build
+    const built = runJson(["ppt", "build", "--input", specPath, "--out", deckPath]);
+    assert.equal(built.exitCode, 0, built.stderr);
+    assert.equal(built.payload.status, "success");
+    assert.equal(built.payload.data.slideCount, 12);
+    assert.equal(built.payload.data.theme.id, "teal-trust");
+    assert.equal(built.payload.data.validation.valid, true);
+    assert.equal(built.payload.data.validation.errorCount, 0);
+    assert.equal(built.payload.data.validation.warningCount, 0);
+
+    // 2. Inspect (and write markdown file)
+    const mdOut = join(dir, "inspected.md");
+    const inspected = runJson(["ppt", "inspect", deckPath, "--out", mdOut]);
+    assert.equal(inspected.exitCode, 0, inspected.stderr);
+    assert.equal(inspected.payload.data.slideCount, 12);
+    assert.equal(inspected.payload.data.metadata.title, "Q4 Architecture Review");
+    assert.equal(inspected.payload.data.metadata.company, "Acme & Sons");
+    assert.equal(inspected.payload.data.slideSize.widthInches, 10);
+    assert.equal(inspected.payload.data.slideSize.heightInches, 5.625);
+    assert.equal(inspected.payload.data.theme.name, "Teal Trust");
+    assert.equal(inspected.payload.data.theme.colors.accent1, "028090");
+    assert.deepEqual(inspected.payload.data.sections, ["Overview", "Results", "Next Steps"]);
+    assert.equal(inspected.payload.data.slides[0].notes, "Opening framing for leadership.");
+    assert.equal(inspected.payload.data.slides[7].tables.length, 1);
+    assert.equal(inspected.payload.data.slides[7].tables[0][1][0], "review");
+    assert.equal(inspected.payload.data.slides[8].charts.length, 1);
+    assert.deepEqual(inspected.payload.data.slides[8].charts[0].categories, ["Q1", "Q2", "Q3", "Q4"]);
+    assert.equal(inspected.payload.data.slides[9].images.length, 1);
+    assert.equal(inspected.payload.data.slides[9].images[0].alt, "Production topology diagram");
+    assert.deepEqual(inspected.payload.data.placeholderMatches, []);
+    const savedMd = await readFile(mdOut, "utf8");
+    assert.match(savedMd, /<!-- Slide number: 1 -->/);
+    assert.match(savedMd, /### Notes:/);
+
+    // 3. Validate clean deck
+    const validated = runJson(["ppt", "validate", deckPath, "--strict"]);
+    assert.equal(validated.exitCode, 0, validated.stderr);
+    assert.equal(validated.payload.data.valid, true);
+    assert.equal(validated.payload.data.errorCount, 0);
+
+    // 4. Re-theme deck to coral-energy
+    const rethemedPath = join(dir, "out", "rethemed.pptx");
+    const themed = runJson([
+      "ppt",
+      "theme",
+      deckPath,
+      "--preset",
+      "coral-energy",
+      "--out",
+      rethemedPath,
+    ]);
+    assert.equal(themed.exitCode, 0, themed.stderr);
+    assert.equal(themed.payload.data.themeName, "Coral Energy");
+    const rethemedInspect = runJson(["ppt", "inspect", rethemedPath]);
+    assert.equal(rethemedInspect.payload.data.theme.name, "Coral Energy");
+    assert.equal(rethemedInspect.payload.data.theme.colors.accent1, "2F3C7E");
+
+    // 5. Unpack -> edit slide XML -> pack -> validate -> inspect
+    const unpackedDir = join(dir, "unpacked");
+    const unpacked = runJson(["ppt", "unpack", deckPath, "--out-dir", unpackedDir]);
+    assert.equal(unpacked.exitCode, 0, unpacked.stderr);
+    assert.ok(unpacked.payload.data.fileCount > 10);
+
+    const slide1Path = join(unpackedDir, "ppt", "slides", "slide1.xml");
+    const slide1Xml = await readFile(slide1Path, "utf8");
+    await writeFile(
+      slide1Path,
+      slide1Xml.replace("Platform Reliability &amp; Velocity", "Updated Executive Title"),
+      "utf8",
+    );
+
+    const repackedPath = join(dir, "out", "repacked.pptx");
+    const packed = runJson(["ppt", "pack", unpackedDir, "--out", repackedPath]);
+    assert.equal(packed.exitCode, 0, packed.stderr);
+    const repackedValidate = runJson(["ppt", "validate", repackedPath, "--strict"]);
+    assert.equal(repackedValidate.exitCode, 0, repackedValidate.stderr);
+    assert.equal(repackedValidate.payload.data.valid, true);
+    const repackedInspect = runJson(["ppt", "inspect", repackedPath]);
+    assert.match(repackedInspect.payload.data.markdown, /Updated Executive Title/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("ppt validate detects OOXML and PowerPoint corruption traps, and ppt theme mends autoZero", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "engineer-cli-ppt-corrupt-"));
+  try {
+    const specPath = join(dir, "base.json");
+    const baseDeck = join(dir, "base.pptx");
+    await writeFile(
+      specPath,
+      JSON.stringify({
+        title: "Validation Fixture",
+        slides: [
+          {
+            type: "chart",
+            title: "Stacked Revenue",
+            chartType: "col",
+            barGrouping: "stacked",
+            categories: ["A", "B"],
+            series: [{ name: "S1", values: [10, 20] }],
+          },
+          {
+            type: "bullets",
+            title: "Slide Two",
+            items: ["TODO: replace placeholder text"],
+          },
+        ],
+      }),
+      "utf8",
+    );
+    const built = runJson(["ppt", "build", "--input", specPath, "--out", baseDeck]);
+    assert.equal(built.exitCode, 0, built.stderr);
+    // Placeholder text produces a warning (not a fatal error)
+    assert.ok(
+      built.payload.data.validation.warnings.some((w) => w.code === "PPT_PLACEHOLDER_TEXT"),
+    );
+
+    // Mutate the archive to inject multiple real PowerPoint traps
+    const zip = await JSZip.loadAsync(await readFile(baseDeck));
+    const slide2 = await zip.file("ppt/slides/slide2.xml").async("string");
+    zip.file(
+      "ppt/slides/slide2.xml",
+      slide2
+        .replace(/<a:srgbClr val="[0-9A-Fa-f]{6}"\/>/, '<a:srgbClr val="bg2"/>')
+        .replace("</p:spTree>", '<p:sp><p:spPr><a:ln><a:prstDash val="solid,dash"/></a:ln></p:spPr></p:sp></p:spTree>'),
+    );
+    const chart1 = await zip.file("ppt/charts/chart1.xml").async("string");
+    zip.file(
+      "ppt/charts/chart1.xml",
+      chart1
+        .replace('<c:crosses val="autoZero"/>', '<c:crossesAt val="autoZero"/>')
+        .replace('<c:dLblPos val="ctr"/>', '<c:dLblPos val="outEnd"/>'),
+    );
+
+    const brokenDeck = join(dir, "broken.pptx");
+    await writeFile(brokenDeck, await zip.generateAsync({ type: "nodebuffer" }));
+
+    const checked = runJson(["ppt", "validate", brokenDeck]);
+    assert.equal(checked.exitCode, 0, checked.stderr);
+    assert.equal(checked.payload.data.valid, false);
+    const codes = new Set(checked.payload.data.errors.map((e) => e.code));
+    assert.ok(codes.has("PPT_INVALID_SRGB_COLOR"), `Expected PPT_INVALID_SRGB_COLOR in ${[...codes]}`);
+    assert.ok(codes.has("PPT_INVALID_DASH_STYLE"), `Expected PPT_INVALID_DASH_STYLE in ${[...codes]}`);
+    assert.ok(
+      codes.has("PPT_STACKED_BAR_OUTEND_LABEL"),
+      `Expected PPT_STACKED_BAR_OUTEND_LABEL in ${[...codes]}`,
+    );
+
+    const strictRes = runJson(["ppt", "validate", brokenDeck, "--strict"]);
+    assert.equal(strictRes.exitCode, 1);
+    assert.equal(strictRes.payload.status, "error");
+    assert.equal(strictRes.payload.error.code, "PPT_VALIDATION_FAILED");
+
+    // Test autoZero mending via ppt theme
+    const autoZeroZip = await JSZip.loadAsync(await readFile(baseDeck));
+    const cleanChart = await autoZeroZip.file("ppt/charts/chart1.xml").async("string");
+    autoZeroZip.file(
+      "ppt/charts/chart1.xml",
+      cleanChart.replace(/<c:crosses val="autoZero"\s*\/>/, '<c:crossesAt val="autoZero"/>'),
+    );
+    const autoZeroDeck = join(dir, "autozero.pptx");
+    await writeFile(autoZeroDeck, await autoZeroZip.generateAsync({ type: "nodebuffer" }));
+    const beforeMend = runJson(["ppt", "validate", autoZeroDeck]);
+    assert.ok(
+      beforeMend.payload.data.errors.some((e) => e.code === "PPT_CHART_AUTOZERO_CROSSES_AT"),
+    );
+
+    const mended = runJson(["ppt", "theme", autoZeroDeck, "--preset", "forest-moss"]);
+    assert.equal(mended.exitCode, 0, mended.stderr);
+    assert.equal(mended.payload.data.mendedAutoZeroCount, 1);
+
+    const afterMend = runJson(["ppt", "validate", autoZeroDeck, "--strict"]);
+    assert.equal(afterMend.exitCode, 0, afterMend.stderr);
+    assert.equal(afterMend.payload.data.valid, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("ppt build rejects invalid hex color with '#' and ppt unpack blocks Zip Slip", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "engineer-cli-ppt-safety-"));
+  try {
+    const badSpecPath = join(dir, "bad.json");
+    await writeFile(
+      badSpecPath,
+      JSON.stringify({
+        title: "Bad Color",
+        theme: { name: "Bad", colors: { accent1: "#FF0000" } },
+        slides: [{ type: "cover", title: "Hello" }],
+      }),
+      "utf8",
+    );
+    const badBuild = runJson([
+      "ppt",
+      "build",
+      "--input",
+      badSpecPath,
+      "--out",
+      join(dir, "never.pptx"),
+    ]);
+    assert.equal(badBuild.exitCode, 2);
+    assert.equal(badBuild.payload.status, "error");
+    assert.equal(badBuild.payload.error.code, "PPT_SPEC_INVALID");
+
+    // Zip Slip archive: craft a genuine "../escaped.txt" entry name in ZIP headers
+    // (JSZip normalizes "../" on write, so patch equal-length "xx/" -> "../" in buffer).
+    const evilZip = new JSZip();
+    evilZip.file("xx/escaped.txt", "boom");
+    const rawZipBuf = await evilZip.generateAsync({ type: "nodebuffer" });
+    const patchedStr = rawZipBuf.toString("latin1").replaceAll("xx/escaped.txt", "../escaped.txt");
+    const evilPath = join(dir, "evil.pptx");
+    await writeFile(evilPath, Buffer.from(patchedStr, "latin1"));
+
+    const unpackRes = runJson([
+      "ppt",
+      "unpack",
+      evilPath,
+      "--out-dir",
+      join(dir, "target"),
+    ]);
+    assert.equal(unpackRes.exitCode, 2);
+    assert.equal(unpackRes.payload.status, "error");
+    assert.equal(unpackRes.payload.error.code, "PPT_PACKAGE_FAILED");
+    assert.match(unpackRes.payload.error.message, /traversal/i);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

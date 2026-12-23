@@ -6,6 +6,10 @@ const domains = {
     description: "Manage personal collaboration preferences.",
     load: () => import("./domains/preferences.js"),
   },
+  ppt: {
+    description: "Build, inspect, validate, theme, and edit native PowerPoint presentations.",
+    load: () => import("./domains/ppt.js"),
+  },
   review: {
     description: "Prepare, verify, and render evidence-backed code reviews.",
     load: () => import("./domains/review.js"),

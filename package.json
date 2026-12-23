@@ -19,7 +19,8 @@
     "CHANGELOG.md",
     "dist/**/*.js",
     "skills/code-review",
-    "skills/engineer-cli"
+    "skills/engineer-cli",
+    "skills/pptx"
   ],
   "engines": {
     "node": ">=18.19.0"
@@ -37,6 +38,8 @@
   },
   "dependencies": {
     "commander": "^13.1.0",
+    "jszip": "^3.10.2",
+    "pptxgenjs": "^4.0.1",
     "proper-lockfile": "^4.1.2",
     "sql.js": "^1.17.0",
     "zod": "^4.6.7"

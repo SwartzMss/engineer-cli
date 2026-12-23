@@ -13,6 +13,13 @@ export const command = z.enum([
   "review prepare",
   "review finalize",
   "review extract-patch",
+  "ppt themes",
+  "ppt build",
+  "ppt inspect",
+  "ppt validate",
+  "ppt theme",
+  "ppt unpack",
+  "ppt pack",
 ]);
 
 export const count = z

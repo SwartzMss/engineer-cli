@@ -82,6 +82,12 @@ npm 安装不会自动修改 TRAE 用户目录。Skill 文件由 CLI 从当前 n
 - 用途：面向内网与离线场景的只读代码审查工作流，按风险触发红蓝对抗复核并调用 `engineer-cli --json review ...` 完成上下文提取、证据核验与报告输出。
 - 覆盖 MR `diff` 审查、全仓 `full` 体检、通用规则及嵌入式 C/C++、QNX、Android Native、T-Box 规则参考。
 
+### pptx
+
+- 目录：`skills/pptx/`
+- 用途：原生可编辑 PowerPoint（`.pptx` / `.potx`）制作、读取、主题注入、OOXML 校验与模板编辑工作流，调用 `engineer-cli --json ppt ...`（纯 TypeScript，零 Python 依赖）。
+- 覆盖声明式 `deck.json` 构建、10 套内置主题色板与中英文字体排版规范、`pptxgenjs` 进阶避坑及模板拆包/打包编辑指南。
+
 ## 设计约定
 
 - Skill 按平台或独立能力组织；Reference 按具体子命令、操作或工作流组织。

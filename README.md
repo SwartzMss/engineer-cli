@@ -1,6 +1,6 @@
 # engineer-cli
 
-面向工程师与 AI Agent 的轻量 CLI，用于查询运行环境、更新 CLI、执行带证据核验的代码审查，以及管理 TRAE 中的内置 Skill。
+面向工程师与 AI Agent 的轻量 CLI，用于查询运行环境、更新 CLI、执行带证据核验的代码审查、生成与校验原生 PowerPoint（`.pptx`），以及管理 TRAE 中的内置 Skill。
 
 项目采用 **TypeScript + Node.js**。工程师和 Agent 使用同一套命令，支持人类可读文本和单行 JSON。
 
@@ -147,9 +147,36 @@ engineer-cli --json review prepare --repo . --mode full --out-dir .review
 
 `review prepare` 可按需附带 `--sarif`（配 `--strip-prefix`）、`--compile-commands`（可重复传入多个目标库）与 `--run-static`；`review finalize` 一次性产出 `.review/verified.json`、`.review/report.md`、`.review/report.sarif` 和 `.review/gitlab-comments.json`（支持 `--start-sha` 覆盖 GitLab `diff_refs.start_sha`）。完整审查规则随包提供在 `skills/code-review/` 中，可通过 `engineer-cli --yes skills install code-review` 安装到 TRAE。
 
+## 原生 PPT 制作与校验（`ppt`）
+
+内置纯 TypeScript 实现的原生 PowerPoint（`.pptx` / `.potx`）构建、读取、主题注入与 OOXML 校验工作流（基于 `pptxgenjs` + `jszip`，零 Python 依赖）：
+
+```bash
+# 1. 查看 10 套内置主题色板与 Office 安全字体
+engineer-cli --json ppt themes
+
+# 2. 按声明式 deck.json 一键构建原生可编辑 .pptx（自动注入 theme1.xml 并校验 OOXML）
+engineer-cli --json ppt build --input deck.json --out output.pptx
+
+# 3. 内容 QA：纯 TS 提取逐页文本、表格、图表、图片 alt、演讲者备注与占位符残留
+engineer-cli --json ppt inspect output.pptx --out output.md
+
+# 4. 文件 QA：校验 XML 完整性、关系链、十六进制色值、虚线样式与 PowerPoint 图表陷阱
+engineer-cli --json ppt validate output.pptx --strict
+
+# 5. 对自定义 pptxgenjs 脚本产出的 .pptx 注入主题并自动修复 autoZero/ZIP 目录项
+engineer-cli --json ppt theme deck.pptx --preset teal-trust --out themed.pptx
+
+# 6. 模板编辑：防 Zip Slip 安全拆包与重新打包
+engineer-cli --json ppt unpack template.pptx --out-dir ./unpacked
+engineer-cli --json ppt pack ./unpacked --out edited.pptx
+```
+
+配套的 `pptx` Skill（含 12 种页面类型 JSON 规范、中英文排版与视觉设计参考、`pptxgenjs` 进阶避坑及模板编辑指南）随包提供在 `skills/pptx/` 中，可通过 `engineer-cli --yes skills install pptx` 安装到 TRAE。
+
 ## Agent Skill
 
-npm 包随附 `engineer-cli` 和 `code-review` 两个内置 Skill。安装 CLI 后，可将它们部署到 TRAE。
+npm 包随附 `engineer-cli`、`code-review` 和 `pptx` 三个内置 Skill。安装 CLI 后，可将它们部署到 TRAE。
 
 ### TRAE Skill 安装与管理
 
@@ -199,10 +226,10 @@ src/
 ├── cli/
 │   ├── index.ts              根命令、全局选项、根钩子
 │   ├── commands/
-│   │   └── domains/           命令域定义（system、skills、preferences、review）
+│   │   └── domains/           命令域定义（system、skills、preferences、review、ppt）
 │   ├── handlers/              命令处理与结果组织
 │   └── hooks/                 全局前置检查
-├── runtime/                   本机运行时能力与代码审查核心引擎（review/）
+├── runtime/                   本机运行时、代码审查引擎（review/）与 PPT 引擎（ppt/）
 ├── presenters/                JSON / text 统一输出
 └── utils/                      错误、安全策略和进程工具
 

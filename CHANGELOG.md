@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增纯 TypeScript 实现的 `ppt` 命令域（`ppt themes`、`ppt build`、`ppt inspect`、`ppt validate`、`ppt theme`、`ppt unpack`、`ppt pack`）及内置 `pptx` TRAE Skill：基于 `pptxgenjs` + `jszip`、零 Python 依赖，支持声明式 JSON 生成 12 种原生可编辑页面、10 套主题色板自动注入 `theme1.xml`、纯 TS 提取文本/表格/图表/备注与占位符残留、OOXML 与 PowerPoint 兼容陷阱校验及防 Zip Slip 模板拆包/打包，并接入统一 JSON 输出与使用统计。
+
 - 新增纯 TypeScript 实现的 `review` 命令域（`review prepare`、`review finalize`、`review extract-patch`）及内置 `code-review` TRAE Skill，支持 MR diff 与全仓审查、固定提交证据与反证核验、原生 C/C++（QNX / Android Native / T-Box）上下文收集、SARIF 导入、静态分析及 Markdown / SARIF / GitLab MR 评论输出，不再依赖 Python，并接入统一 JSON 输出与使用统计。
 
 - 多个 CLI 可通过可信内网 HTTP 向同一服务上报。新增 npm run start:services 同时启动接收端和后台。启用时可从 ENGINEER_CLI_TELEMETRY_ENDPOINT 读取地址，未设置时仍需 --endpoint。先升级服务端再升级 CLI。持有恢复凭证的环境过期后显示 recovery_pending，下次推送自动换发 Token。

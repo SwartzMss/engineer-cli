@@ -44,6 +44,13 @@ test("CLI exposes root and selected-domain help plus version", () => {
     assert.match(reviewHelp.stdout, new RegExp("^\\s+" + command + "\\b", "m"));
   }
 
+  assert.match(help.stdout, /^\s+ppt\b/m);
+  const pptHelp = runCli(["ppt", "--help"]);
+  assert.equal(pptHelp.status, 0);
+  for (const command of ["themes", "build", "inspect", "validate", "theme", "unpack", "pack"]) {
+    assert.match(pptHelp.stdout, new RegExp("^\\s+" + command + "\\b", "m"));
+  }
+
   const version = runCli(["--version"]);
   assert.equal(version.status, 0);
   assert.match(version.stdout.trim(), /^0\.1\.0$/);

@@ -29,6 +29,7 @@ test("npm package publishes the changelog, CLI runtime and bundled Skills", () =
     "dist/**/*.js",
     "skills/code-review",
     "skills/engineer-cli",
+    "skills/pptx",
   ]);
   assert.equal(packageInfo.scripts.postinstall, undefined);
 });
