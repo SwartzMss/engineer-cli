@@ -6,6 +6,11 @@
 
 Windows 用户可选用[桌面助手「小跃」](desktop/README.md)，点击桌宠查看本机环境、TRAE 技能、自动更新状态和 PPT 主题。消息中心可按需开启定时检查和免打扰。可在任务中心打开 AI 对话，连接内网模型并按需授权只读查询。桌面组件独立构建，不随 npm 包安装。
 
+## Agent 能力发现
+
+- `engineer-cli --json system capabilities` 从当前安装的命令树读取 `data.commands`，包含命令名、说明、访问类型和显式声明的写策略。清单只供发现，调用方仍需校验权限。
+- `engineer-cli --json skills show pptx` 按精确名称读取随包发布的 `SKILL.md`，结果为 `data.name` 和 `data.content`。不接受文件路径。
+
 ## 环境要求
 
 - Node.js 18.19.0 或更高版本

@@ -24,7 +24,7 @@ fn cli_entry() -> Result<PathBuf, String> {
         .ok_or_else(|| "未找到 CLI。请运行 npm install -g @swartzmss/engineer-cli，开发时可在仓库根目录运行 npm run build。".into())
 }
 
-fn command(task: &str) -> Result<&'static [&'static str], String> {
+pub(super) fn command(task: &str) -> Result<&'static [&'static str], String> {
     match task {
         "runtime" => Ok(&["system", "status"]),
         "skills" => Ok(&["skills", "list"]),
@@ -74,6 +74,10 @@ pub async fn query(task: &str) -> Result<Value, String> {
 }
 
 async fn execute(task: &str, args: &[&str]) -> Result<Value, String> {
+    parse(task, &invoke_cli(args).await?)
+}
+
+async fn invoke_cli(args: &[&str]) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new("node.exe");
     // Use the CLI's existing non-interactive path to skip post-command maintenance.
     cmd.arg(cli_entry()?)
@@ -93,7 +97,80 @@ async fn execute(task: &str, args: &[&str]) -> Result<Value, String> {
             args.join(" ")
         ));
     }
-    parse(task, &output.stdout)
+    Ok(output.stdout)
+}
+
+async fn data(args: &[&str], expected: &str) -> Result<Value, String> {
+    let reply: Value =
+        serde_json::from_slice(&invoke_cli(args).await?).map_err(|_| "CLI 返回格式异常")?;
+    if reply["status"] != expected {
+        return Err("CLI 返回状态异常".into());
+    }
+    Ok(reply["data"].clone())
+}
+
+pub async fn catalog() -> Option<Value> {
+    let _guard = CLI.lock().await;
+    data(&["system", "capabilities"], "success").await.ok()
+}
+
+pub async fn read_skill(name: &str) -> Result<Value, String> {
+    let _guard = CLI.lock().await;
+    let skill = data(&["skills", "show", name], "success").await?;
+    let content = skill["content"]
+        .as_str()
+        .filter(|c| c.len() <= 32768)
+        .ok_or("Skill 内容无效或过长")?;
+    Ok(json!({"name":name,"content":content}))
+}
+
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+async fn plan(name: &str) -> Result<Value, String> {
+    if !valid_name(name) {
+        return Err("无效的技能名".into());
+    }
+    let data = data(&["--dry-run", "skills", "install", name], "preview").await?;
+    let item = &data["actions"][0];
+    if data["agent"] != "TRAE"
+        || data["scope"] != "global"
+        || item["skill"] != name
+        || !item["path"].is_string()
+        || !item["packageVersion"].is_string()
+    {
+        return Err("技能安装预览格式异常".into());
+    }
+    Ok(item.clone())
+}
+
+pub async fn preview(name: &str) -> Result<Value, String> {
+    let _guard = CLI.lock().await;
+    plan(name).await
+}
+
+// Only the local confirmation card calls this command. Never expose it to the model.
+#[tauri::command]
+pub async fn approve_install(window: tauri::WebviewWindow, preview: Value) -> Result<(), String> {
+    if window.label() != "status" || preview["action"] != "install" {
+        return Err("无效的安装请求".into());
+    }
+    let name = preview["skill"].as_str().ok_or("技能名缺失")?;
+    let _guard = CLI.lock().await;
+    if plan(name).await? != preview {
+        return Err("预览已变化，请重新申请安装".into());
+    }
+    let result = data(&["--yes", "skills", "install", name], "success").await?;
+    if result["installed"] != json!([name]) {
+        return Err("未确认安装结果，请查看 TRAE 技能状态".into());
+    }
+    Ok(())
 }
 
 // Keep results in the process so closing the panel doesn't interrupt a task.

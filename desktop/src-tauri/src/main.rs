@@ -39,6 +39,7 @@ fn main() {
         .manage(Tasks::default())
         .manage(chat::Chat::default())
         .invoke_handler(tauri::generate_handler![
+            tasks::approve_install,
             chat::chat,
             chat::stop_chat,
             show_status,

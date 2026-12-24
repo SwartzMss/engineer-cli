@@ -20,6 +20,12 @@ export function registerDomain(program: Command): void {
     .command("skills")
     .description("Manage bundled Agent Skills for TRAE.");
 
+  const show = skills.command("show <name>")
+    .description("Read a packaged SKILL.md by its exact name.");
+  setCommandMetadata(show, { name: "skills show", access: "read" });
+  attachCommandAction(show, async (_context, name: string) =>
+    (await import("../../handlers/skills/manager.js")).showSkill(name));
+
   const list = skills
     .command("list")
     .description("List packaged Skills and their TRAE installation status.")

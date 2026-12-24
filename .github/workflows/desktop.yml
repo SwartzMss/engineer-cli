@@ -20,6 +20,12 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm run build
+      - run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engineer-cli-npm
+          path: swartzmss-engineer-cli-*.tgz
+          if-no-files-found: error
       - run: npm ci
         working-directory: desktop
       - run: npm run build

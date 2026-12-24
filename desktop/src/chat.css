@@ -15,3 +15,6 @@ main > header button { margin-left: auto; background: #173949; color: white; }
   padding: 12px; margin: 8px 24px 8px 0; width: fit-content; max-width: 90%; box-sizing: border-box; }
 .thread article.user { background: #d3f6e9; margin: 8px 0 8px auto; }
 .thread small { display: block; color: #126456; }
+.chat .approval { background: #fff8e6; border: 1px solid #e4c783; padding: 14px; }
+.approval code { font-size: 13px; overflow-wrap: anywhere; }
+.chat:has(input[type=checkbox]:checked) .thread { height: max(140px, calc(100vh - 352px)); }

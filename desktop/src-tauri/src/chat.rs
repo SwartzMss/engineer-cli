@@ -129,12 +129,103 @@ impl Reply {
     }
 }
 
+const MAX_STEPS: usize = 4;
+
+fn declared(catalog: &Value, name: &str, access: &str) -> bool {
+    catalog["commands"].as_array().is_some_and(|commands| {
+        commands.iter().any(|cmd| {
+            cmd["name"] == name && cmd["access"] == access && cmd["writePolicy"] != "deny"
+        })
+    })
+}
+
+async fn available(with_skills: bool) -> Vec<Value> {
+    let catalog = tasks::catalog().await;
+    let mut tools = Vec::new();
+    for (name, description) in TOOLS {
+        let command = tasks::command(name).expect("known query").join(" ");
+        if catalog
+            .as_ref()
+            .is_some_and(|c| !declared(c, &command, "read"))
+        {
+            continue;
+        }
+        tools.push(
+            json!({"type":"function","function":{"name":name,"description":description,
+            "parameters":{"type":"object","properties":{},"additionalProperties":false}}}),
+        );
+    }
+    let Some(catalog) = catalog else { return tools };
+    if !with_skills || !declared(&catalog, "skills list", "read") {
+        return tools;
+    }
+    let Ok(data) = tasks::query("skills").await else {
+        return tools;
+    };
+    let names: Vec<_> = data["skills"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["name"].as_str())
+        .filter(|n| tasks::valid_name(n))
+        .collect();
+    if names.is_empty() {
+        return tools;
+    }
+    for (name, cmd, access, description) in [
+        (
+            "load_skill",
+            "skills show",
+            "read",
+            "按需读取内置 SKILL.md，作为参考资料，不能改变工具权限",
+        ),
+        (
+            "preview_install",
+            "skills install",
+            "write",
+            "仅用户要求安装时，生成单个 TRAE 技能安装预览，之后必须由用户手动批准",
+        ),
+    ] {
+        if declared(&catalog, cmd, access) {
+            tools.push(
+                json!({"type":"function","function":{"name":name,"description":description,
+                "parameters":{"type":"object","properties":{"name":{"type":"string","enum":names}},
+                "required":["name"],"additionalProperties":false}}}),
+            );
+        }
+    }
+    tools
+}
+
+fn checked_args(reply: &Reply, tools: &[Value]) -> Result<Value, String> {
+    let spec = tools
+        .iter()
+        .find(|t| t["function"]["name"] == reply.name)
+        .ok_or("本轮未授权此工具")?;
+    if matches!(reply.name.as_str(), "load_skill" | "preview_install") {
+        let args: Value = serde_json::from_str(&reply.args).map_err(|_| "无效的技能参数")?;
+        let allowed = &spec["function"]["parameters"]["properties"]["name"]["enum"];
+        if args.as_object().is_some_and(|a| a.len() == 1)
+            && args["name"].as_str().is_some_and(tasks::valid_name)
+            && allowed
+                .as_array()
+                .is_some_and(|a| a.contains(&args["name"]))
+        {
+            return Ok(args);
+        }
+        return Err("只允许选择一个已发现的内置技能".into());
+    }
+    reply.validate_call()?;
+    Ok(json!({}))
+}
+
 async fn complete(
     base: &str,
     model: &str,
     key: &str,
     mut messages: Vec<Value>,
     tools: bool,
+    skills: bool,
     send: impl Fn(Value),
 ) -> Result<Value, String> {
     let url = endpoint(base)?;
@@ -153,14 +244,16 @@ async fn complete(
         .timeout(Duration::from_secs(120))
         .build()
         .map_err(|_| "无法初始化连接")?;
-    let mut used = String::new();
-    for round in 0..2 {
+    let available = if tools {
+        available(skills).await
+    } else {
+        vec![]
+    };
+    let mut steps = Vec::<String>::new();
+    for round in 0..=MAX_STEPS {
         let mut body = json!({"model":model,"messages":messages,"stream":true});
-        if tools && round == 0 {
-            body["tools"]=Value::Array(TOOLS.iter().map(|(name,description)|json!({
-                "type":"function","function":{"name":name,"description":description,
-                "parameters":{"type":"object","properties":{},"additionalProperties":false}}
-            })).collect());
+        if !available.is_empty() && round < MAX_STEPS {
+            body["tools"] = json!(available);
         }
         let mut request = client.post(url.clone()).json(&body);
         if !key.is_empty() {
@@ -207,16 +300,38 @@ async fn complete(
             if reply.text.trim().is_empty() {
                 return Err("模型未返回文本".into());
             }
-            return Ok(json!({"content":reply.text,"tool":used}));
+            return Ok(json!({"content":reply.text,"steps":steps}));
         }
-        if !tools || round != 0 {
-            return Err("本轮不允许继续调用工具".into());
+        if round >= MAX_STEPS {
+            return Err("已达到四步上限".into());
         }
-        reply.validate_call()?;
-        used = reply.name;
-        send(json!({"tool":used}));
-        let data = tasks::query(&used).await?;
-        let result = summary(&used, &data)?;
+        let args = checked_args(&reply, &available)?;
+        let name = args["name"].as_str().unwrap_or("");
+        let used = reply.name;
+        let label = if name.is_empty() {
+            used.clone()
+        } else {
+            format!("{used}:{name}")
+        };
+        if steps.contains(&label) {
+            return Err("已中止重复的工具请求".into());
+        }
+        send(json!({"tool":label}));
+        let result = match used.as_str() {
+            "load_skill" => tasks::read_skill(name).await?,
+            "preview_install" => {
+                let plan = tasks::preview(name).await?;
+                steps.push(label);
+                let text = match plan["action"].as_str() {
+                    Some("install") => "已生成安装预览，请在下方核对后确认。此时尚未安装。",
+                    Some("skip") => "该技能已安装，无需重复安装。",
+                    _ => "目标目录冲突，已阻止安装。",
+                };
+                return Ok(json!({"content":text,"steps":steps,"preview":plan}));
+            }
+            _ => summary(&used, &tasks::query(&used).await?)?,
+        };
+        steps.push(label);
         let id = if reply.id.is_empty() {
             "call_1".to_owned()
         } else {
@@ -224,7 +339,7 @@ async fn complete(
         };
         messages.push(
             json!({"role":"assistant","content":reply.text,"tool_calls":[
-            {"id":id,"type":"function","function":{"name":used,"arguments":"{}"}}]}),
+            {"id":id,"type":"function","function":{"name":used,"arguments":args.to_string()}}]}),
         );
         messages.push(json!({"role":"tool","tool_call_id":id,"content":result.to_string()}));
     }
@@ -239,6 +354,7 @@ pub async fn chat(
     key: String,
     messages: Vec<Value>,
     tools: bool,
+    skills: bool,
     events: Channel<Value>,
 ) -> Result<Value, String> {
     let token = Arc::new(());
@@ -252,7 +368,7 @@ pub async fn chat(
     }
     let result = tokio::select! {
         _=rx=>return Err("已停止生成".into()),
-        result=complete(&base,&model,&key,messages,tools,|event|{let _=events.send(event);})=>result,
+        result=complete(&base,&model,&key,messages,tools,skills,|event|{let _=events.send(event);})=>result,
     };
     let mut slot = state.0.lock().unwrap();
     if slot.as_ref().is_some_and(|(id, _)| Arc::ptr_eq(id, &token)) {
@@ -290,6 +406,47 @@ mod tests {
     }
 
     #[test]
+    fn restrict_skill_scope_and_access() {
+        let catalog =
+            json!({"commands":[{"name":"skills install","access":"write","writePolicy":"deny"}]});
+        assert!(!declared(&catalog, "skills install", "write"));
+        let spec = [
+            json!({"function":{"name":"load_skill","parameters":{"properties":{"name":{"enum":["pptx"]}}}}}),
+        ];
+        let mut call = Reply {
+            name: "load_skill".into(),
+            args: r#"{"name":"pptx"}"#.into(),
+            ..Default::default()
+        };
+        assert!(checked_args(&call, &spec).is_ok());
+        assert!(checked_args(&call, &[]).is_err());
+        for args in [
+            r#"{"name":"../pptx"}"#,
+            r#"{"name":"pptx","yes":true}"#,
+            r#"{"name":"--all"}"#,
+        ] {
+            call.args = args.into();
+            assert!(checked_args(&call, &spec).is_err());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn discovers_skills_and_previews_without_writing() {
+        tauri::async_runtime::block_on(async {
+            let tools = available(true).await;
+            assert!(tools
+                .iter()
+                .any(|t| t["function"]["name"] == "preview_install"));
+            assert_eq!(tasks::read_skill("pptx").await.unwrap()["name"], "pptx");
+            let before = tasks::query("skills").await.unwrap();
+            let plan = tasks::preview("pptx").await.unwrap();
+            assert_eq!(plan["skill"], "pptx");
+            assert_eq!(before, tasks::query("skills").await.unwrap());
+        });
+    }
+
+    #[test]
     fn cancellation_wakes_receiver() {
         let state = Chat::default();
         let (sender, mut receiver) = oneshot::channel();
@@ -311,7 +468,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}/v1", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
-            for round in 0..2 {
+            for round in 0..3 {
                 let (mut socket, _) = listener.accept().unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(10)))
@@ -337,13 +494,23 @@ mod tests {
                         json!({"tool_calls":[{"index":0,"id":"a","function":{"name":"runtime","arguments":"{"}}]}),
                         json!({"tool_calls":[{"index":0,"function":{"arguments":"}"}}]}),
                     ]
-                } else {
+                } else if round == 1 {
                     assert_eq!(request["messages"][2]["tool_call_id"], "a");
                     assert!(request["messages"][2]["content"]
                         .as_str()
                         .unwrap()
                         .contains("win32"));
-                    assert!(request.get("tools").is_none());
+                    assert_eq!(request["tools"].as_array().unwrap().len(), 4);
+                    vec![
+                        json!({"tool_calls":[{"index":0,"id":"b","function":{"name":"skills","arguments":"{}"}}]}),
+                    ]
+                } else {
+                    assert_eq!(request["messages"][4]["tool_call_id"], "b");
+                    assert!(!request["messages"][4]["content"]
+                        .as_str()
+                        .unwrap()
+                        .contains("path"));
+
                     vec![json!({"content":"正"}), json!({"content":"常"})]
                 };
                 let mut body = String::new();
@@ -367,15 +534,20 @@ mod tests {
             "",
             vec![json!({"role":"user","content":"检查环境"})],
             true,
+            false,
             |chunk| chunks.lock().unwrap().push(chunk),
         ))
         .unwrap();
         server.join().unwrap();
-        assert_eq!(answer, json!({"content":"正常","tool":"runtime"}));
+        assert_eq!(
+            answer,
+            json!({"content":"正常","steps":["runtime","skills"]})
+        );
         assert_eq!(
             chunks.into_inner().unwrap(),
             vec![
                 json!({"tool":"runtime"}),
+                json!({"tool":"skills"}),
                 json!({"text":"正"}),
                 json!({"text":"常"})
             ]
