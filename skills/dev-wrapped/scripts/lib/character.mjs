@@ -1,9 +1,10 @@
+import { extraHeroes } from "./casts.mjs";
 /**
  * character.mjs — Extensible hero persona matcher & avatar loader for dev-wrapped.
  * Pure Node.js ESM (Node 18.19+), zero third-party dependencies.
  *
  * Supports:
- * - Built-in "marvel" cast (8 engineer-mapped Marvel archetypes with original geometric SVG emblems)
+ * - Seven built-in casts and cross-series matching
  * - Custom JSON persona packs (--persona-pack <path.json>)
  * - Optional local avatar image embedding (base64 data URI, <= 512KB, allowlisted formats)
  */
@@ -547,11 +548,32 @@ export async function loadPersonaPack(packPath) {
   return { castName, heroes };
 }
 
+const builtins = { marvel: MARVEL_HEROES, ...extraHeroes };
+builtins.all = Object.values(builtins).flat();
+export const CAST_NAMES = Object.keys(builtins);
+
+function facets(scored, chosen, runner) {
+  const used = new Set([chosen.hero.id, runner?.hero.id]);
+  function pick(keys) {
+    const item = scored.find(({ hero }) => !used.has(hero.id) && keys.includes(hero.traits?.[0]));
+    used.add(item.hero.id);
+    return { id: item.hero.id, name: item.hero.name, series: item.hero.series };
+  }
+  return {
+    series: chosen.hero.series ?? "marvel",
+    battle: pick(["high", "boss", "issues", "fix"]),
+    teamwork: pick(["team", "review", "merge"]),
+  };
+}
+
 /**
- * Matches an engineer recap against a hero cast (built-in "marvel" or custom persona pack).
+ * Matches an engineer recap against a hero cast (built-in or custom persona pack).
  * Supports explicit hero override via `forcedCharacterId`.
  */
-export function matchCharacter(recap, { cast = "marvel", heroes = MARVEL_HEROES, forcedCharacterId = null } = {}) {
+export function matchCharacter(recap, { cast = "marvel", heroes = null, forcedCharacterId = null } = {}) {
+  const crossSeries = !heroes && cast === "all";
+  if (!heroes && !CAST_NAMES.includes(cast)) throw new Error('Unsupported --cast "' + cast + '"');
+  heroes ??= builtins[cast];
   const signals = extractSignals(recap);
   const scored = heroes.map((hero) => {
     const result = hero.score(signals);
@@ -582,6 +604,7 @@ export function matchCharacter(recap, { cast = "marvel", heroes = MARVEL_HEROES,
 
   return {
     cast,
+    ...(crossSeries ? facets(scored, chosen, runner) : {}),
     id: chosen.hero.id,
     name: chosen.hero.name,
     alias: chosen.hero.alias,

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+import { extraHeroes } from "../skills/dev-wrapped/scripts/lib/casts.mjs";
 import { MARVEL_HEROES, matchCharacter } from "../skills/dev-wrapped/scripts/lib/character.mjs";
 import { getEmblemInnerSvg } from "../skills/dev-wrapped/scripts/lib/emblems.mjs";
 
@@ -614,5 +615,67 @@ test("render-card supports marvel cast on legacy recap.json, custom persona pack
     assert.match(unknownHeroRes.stderr, /Unknown character ID/);
   } finally {
     await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+test("six extra casts provide 60 distinct selectable portraits and deterministic matches", () => {
+  const recap = makeRecapFixture({ summary: { totalCommits: 50, highSeverityIssuesResolved: 10, issuesResolved: 30 },
+    codeStyle: { commitKeywords: [{ key: "fix", count: 50 }] } });
+  const ids = new Set(MARVEL_HEROES.map(hero => hero.id));
+  const art = new Set();
+  assert.equal(Object.keys(extraHeroes).length, 6);
+  for (const [cast, heroes] of Object.entries(extraHeroes)) {
+    assert.equal(heroes.length, 10);
+    for (const hero of heroes) {
+      ids.add(hero.id);
+      const options = { cast, forcedCharacterId: hero.id };
+      const result = matchCharacter(recap, options);
+      assert.equal(result.name, hero.name);
+      assert.equal(matchCharacter(recap, { ...options, cast: "all" }).series, cast);
+      const color = getEmblemInnerSvg(hero.id);
+      art.add(color);
+      assert.notEqual(color, getEmblemInnerSvg(hero.id, "mono"));
+      assert.doesNotMatch(color, /undefined|NaN/);
+    }
+  }
+  assert.equal(ids.size, 68);
+  assert.equal(art.size, 60);
+  assert.equal(matchCharacter(recap, { cast: "conan" }).id, "conan");
+  const all = matchCharacter(recap, { cast: "all" });
+  assert.deepEqual(all, matchCharacter(recap, { cast: "all" }));
+  assert.equal(new Set([all.id, all.runnerUp.id, all.battle.id, all.teamwork.id]).size, 4);
+  assert.throws(() => matchCharacter(recap, { cast: "conan", forcedCharacterId: "naruto" }), /Unknown character/);
+});
+
+test("cross-cast aggregation, offline renders, explicit switching and invalid cast", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "wrapped-casts-"));
+  try {
+    const path = join(dir, "recap.json");
+    const agg = await runNodeAsync(aggregateScript, ["--input", sampleIssuesPath, "--out", path,
+      "--cast", "all", "--character", "kakashi", "--safe"]);
+    assert.equal(agg.status, 0, agg.stderr);
+    const { character } = JSON.parse(await readFile(path, "utf8"));
+    assert.equal(character.name, "旗木卡卡西");
+    for (const theme of ["receipt", "cyber", "rpg"]) {
+      const html = join(dir, "card.html");
+      const svg = join(dir, "card.svg");
+      const txt = join(dir, "card.txt");
+      const res = await runNodeAsync(renderScript, ["--recap", path, "--theme", theme, "--safe", "--strip-raw",
+        "--html-out", html, "--svg-out", svg, "--receipt-out", txt]);
+      assert.equal(res.status, 0, res.stderr);
+      for (const file of [html, svg, txt]) {
+        const data = await readFile(file, "utf8");
+        for (const role of [character, character.battle, character.teamwork]) assert.ok(data.includes(role.name), file);
+      }
+    }
+    const args = ["--recap", path, "--receipt-out", join(dir, "card.txt"), "--cast"];
+    const switched = await runNodeAsync(renderScript, [...args, "conan", "--character", "agasa"]);
+    assert.equal(switched.status, 0, switched.stderr);
+    assert.match(await readFile(join(dir, "card.txt"), "utf8"), /阿笠博士/);
+    const bad = await runNodeAsync(renderScript, [...args, "missing"]);
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /Unsupported --cast/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

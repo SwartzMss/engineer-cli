@@ -769,6 +769,11 @@
         toast._t = setTimeout(() => el.classList.remove("show"), 2200);
       }
 
+      function facetsText(c) {
+        if (!c?.battle || !c.teamwork) return "";
+        return `隐藏：${c.runnerUp?.name ?? "—"} · 战斗：${c.battle.name} · 团队：${c.teamwork.name}`;
+      }
+
       function getEmblemInner(emblemId, variant) {
         const entry = emblems[emblemId] || emblems["custom-star"] || { color: "", mono: "" };
         return variant === "mono" ? entry.mono : entry.color;
@@ -994,7 +999,7 @@
 
           ${c ? `<div class="receipt-box hero-box">
             <div class="receipt-box-label">HERO // ${esc(c.name)} (${esc(c.roleTitle)}) · 契合度 ${c.matchScore}%</div>
-            <div class="receipt-box-text">“${esc(c.quote)}”${c.runnerUp ? `（隐藏副人格：${esc(c.runnerUp.name)} ${c.runnerUp.matchScore}%）` : ""}</div>
+            <div class="receipt-box-text">“${esc(c.quote)}”${c.battle && c.teamwork ? `<br>战斗人格：${esc(c.battle.name)} ｜ 团队人格：${esc(c.teamwork.name)}` : ""}${c.runnerUp ? `（隐藏副人格：${esc(c.runnerUp.name)} ${c.runnerUp.matchScore}%）` : ""}</div>
           </div>` : ""}
 
           ${v.bossSummary ? `<div class="receipt-box">
@@ -1082,7 +1087,7 @@
 
             ${c ? `<div class="cyber-panel">
               <div class="cyber-panel-title"><span>HERO PROFILE // ${esc(c.name)}</span><span>${c.runnerUp ? `隐藏面：${esc(c.runnerUp.name)} ${c.runnerUp.matchScore}%` : esc(c.roleTitle)}</span></div>
-              <div class="cyber-letter">“${esc(c.quote)}”</div>
+              <div class="cyber-letter">“${esc(c.quote)}”${c.battle && c.teamwork ? `<br>战斗人格：${esc(c.battle.name)} ｜ 团队人格：${esc(c.teamwork.name)}` : ""}</div>
               <div class="tag-row" style="margin-top:10px;">
                 ${c.shownReasons.map((reason) => `<span class="cyber-tag">${esc(reason)}</span>`).join("")}
               </div>
@@ -1138,7 +1143,7 @@
           </div>
 
           ${c ? `<div class="rpg-hero-quote-box">
-            <div class="rpg-quote">“${esc(c.quote)}”</div>
+            <div class="rpg-quote">“${esc(c.quote)}”${c.battle && c.teamwork ? `<br>战斗人格：${esc(c.battle.name)} ｜ 团队人格：${esc(c.teamwork.name)}` : ""}</div>
             <div class="rpg-reasons">
               ${c.shownReasons.map((reason) => `<span class="rpg-reason-pill">✦ ${esc(reason)}</span>`).join("")}
             </div>
@@ -1232,6 +1237,7 @@
           }
           const oneLines = wrapUnits(v.oneLiner, c ? 24 : 28).slice(0, 3);
           const heroLines = c ? wrapUnits(c.quote, 26).slice(0, 2) : [];
+          if (facetsText(c)) heroLines.push(facetsText(c));
           const letterLines = wrapUnits(v.letter, 30).slice(0, 8);
           const bossLines = v.bossSummary ? wrapUnits(v.bossSummary, 30).slice(0, 4) : [];
           let y = 26;
@@ -1352,10 +1358,10 @@
               <rect x="138" y="26" width="210" height="24" rx="6" fill="${esc(pPrimary)}" />
               <text x="243" y="42" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800" font-family="${fontMono}">${esc(c.rarity)} · ${esc(c.codename)} ${c.matchScore}%</text>
               <text x="138" y="84" fill="#fef3c7" font-size="27" font-weight="800" font-family="${fontSans}">${esc(v.userName)} · ${esc(c.name)}</text>
-              <text x="138" y="108" fill="${esc(pAccent)}" font-size="13" font-family="${fontSans}">${esc(c.roleTitle)}${c.runnerUp ? ` ｜ 隐藏副人格：${esc(c.runnerUp.name)} ${c.runnerUp.matchScore}%` : ""}</text>
+              <text x="138" y="108" fill="${esc(pAccent)}" font-size="13" font-family="${fontSans}">${esc(c.roleTitle)}${c.runnerUp && !c.battle ? ` ｜ 隐藏副人格：${esc(c.runnerUp.name)} ${c.runnerUp.matchScore}%` : ""}</text>
               <rect x="36" y="124" width="${W - 72}" height="50" rx="10" fill="rgba(15,10,26,0.58)" stroke="${esc(pPrimary)}" stroke-opacity="0.55" />
               <text x="52" y="146" fill="#f8fafc" font-size="13" font-weight="600" font-family="${fontSans}">“${esc(wrapUnits(c.quote, 42)[0] || "")}”</text>
-              <text x="52" y="165" fill="#cbd5e1" font-size="11.5" font-family="${fontSans}">${esc(wrapUnits(c.shownReasons.join(" · "), 48)[0] || "")}</text>`
+              <text x="52" y="165" fill="#cbd5e1" font-size="11.5" font-family="${fontSans}">${esc(facetsText(c) || wrapUnits(c.shownReasons.join(" · "), 48)[0] || "")}</text>`
             : `<rect x="36" y="28" width="164" height="24" rx="6" fill="${esc(pPrimary)}" />
               <text x="118" y="44" text-anchor="middle" fill="#1f1607" font-size="12" font-weight="800" font-family="${fontMono}">${esc(v.personaBadge)}</text>
               <text x="36" y="88" fill="#fef3c7" font-size="28" font-weight="800" font-family="${fontSans}">${esc(v.userName)} · ${esc(v.personaTitle)}</text>
@@ -1425,7 +1431,7 @@
           <text x="36" y="42" fill="${esc(pAccent)}" font-size="12" font-family="${fontMono}">$ dev-wrapped --user ${esc(v.userName)} · ${esc(v.r.meta.period.label)}</text>
           <text x="36" y="88" fill="#f8fafc" font-size="30" font-weight="800" font-family="${fontSans}">${esc(v.personaTitle)}</text>
           ${heroCorner}
-          <text x="36" y="114" fill="#94a3b8" font-size="13" font-family="${fontSans}">${esc(wrapUnits(c ? c.quote : v.oneLiner, 36)[0] || "")}</text>
+          <text x="36" y="114" fill="#94a3b8" font-size="13" font-family="${fontSans}">${esc(facetsText(c) || wrapUnits(c ? c.quote : v.oneLiner, 36)[0] || "")}</text>
           ${statCards}
           <rect x="36" y="236" width="688" height="156" rx="14" fill="rgba(15,23,42,0.72)" stroke="rgba(148,163,184,0.18)" />
           <text x="54" y="260" fill="${esc(pAccent)}" font-size="12" font-family="${fontMono}">MONTHLY PULSE // 月度活跃曲线</text>

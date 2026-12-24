@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
   loadAvatarDataUri,
   loadPersonaPack,
-  MARVEL_HEROES,
+  CAST_NAMES,
   matchCharacter,
 } from "./lib/character.mjs";
 import { getAllEmblemsMap, getEmblemInnerSvg } from "./lib/emblems.mjs";
@@ -30,7 +30,7 @@ Options:
   --recap <path>          Path to recap.json produced by aggregate-recap.mjs (required)
   --narrative <path>      Optional Agent-crafted narrative.json to personalize copy & hero
   --theme <name>          Initial/static theme: receipt | cyber | rpg (default: receipt)
-  --cast <default|marvel> Enable/switch character portrait cast (works on older recap.json too)
+  --cast <default|${CAST_NAMES.join("|")}> Enable/switch character portrait cast (works on older recap.json too)
   --persona-pack <path>   Custom JSON persona pack file (overrides --cast)
   --character <id>        Force a specific hero ID from the active cast
   --avatar <image>        Local avatar image (png/jpg/webp/svg, <= 512KB) embedded as Base64
@@ -143,6 +143,11 @@ function num(n) {
   return Number(n ?? 0).toLocaleString("en-US");
 }
 
+function facetsText(c) {
+  if (!c?.battle || !c.teamwork) return "";
+  return `隐藏：${c.runnerUp?.name ?? "—"} · 战斗：${c.battle.name} · 团队：${c.teamwork.name}`;
+}
+
 async function resolveCharacterOverlay(recap, narrative, options) {
   const forcedId = options.character || narrative?.characterId || null;
   let character = null;
@@ -156,10 +161,9 @@ async function resolveCharacterOverlay(recap, narrative, options) {
     });
   } else if (options.cast === "default" && !forcedId) {
     character = null;
-  } else if (options.cast === "marvel" || forcedId) {
+  } else if (CAST_NAMES.includes(options.cast) || forcedId) {
     character = matchCharacter(recap, {
-      cast: "marvel",
-      heroes: MARVEL_HEROES,
+      cast: CAST_NAMES.includes(options.cast) ? options.cast : "marvel",
       forcedCharacterId: forcedId,
     });
   } else if (recap.character) {
@@ -182,7 +186,7 @@ async function resolveCharacterOverlay(recap, narrative, options) {
   if (avatarSource) {
     const loaded = await loadAvatarDataUri(avatarSource);
     if (!character) {
-      character = matchCharacter(recap, { cast: "marvel", heroes: MARVEL_HEROES });
+      character = matchCharacter(recap, { cast: "marvel" });
     }
     character.avatarDataUri = loaded.dataUri;
   }
@@ -351,6 +355,9 @@ function buildTerminalReceipt(recap, narrative, safe) {
   lines.push(dash);
   if (v.character) {
     lines.push(`  HERO QUOTE: "${v.character.quote}"`);
+    if (v.character.battle && v.character.teamwork) {
+      lines.push(`  战斗人格：${v.character.battle.name} ｜ 团队人格：${v.character.teamwork.name}`);
+    }
     if (v.character.runnerUp) {
       lines.push(`  RUNNER-UP : ${v.character.runnerUp.name} (${v.character.runnerUp.matchScore}%)`);
     }
@@ -492,6 +499,7 @@ function buildStaticSvg(recap, narrative, theme, safe) {
 
     const oneLines = wrapUnits(v.oneLiner, c ? 24 : 28).slice(0, 3);
     const heroLines = c ? wrapUnits(c.quote, 26).slice(0, 2) : [];
+    if (facetsText(c)) heroLines.push(facetsText(c));
     const bossLines = v.bossSummary ? wrapUnits(v.bossSummary, 30).slice(0, 4) : [];
     const letterLines = wrapUnits(v.letter, 30).slice(0, 8);
 
@@ -618,10 +626,10 @@ function buildStaticSvg(recap, narrative, theme, safe) {
   <rect x="138" y="26" width="210" height="24" rx="6" fill="${escXml(pPrimary)}" />
   <text x="243" y="42" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="800" font-family="${fontMono}">${escXml(c.rarity)} · ${escXml(c.codename)} ${c.matchScore}%</text>
   <text x="138" y="84" fill="#fef3c7" font-size="27" font-weight="800" font-family="${fontSans}">${escXml(v.userName)} · ${escXml(c.name)}</text>
-  <text x="138" y="108" fill="${escXml(pAccentText)}" font-size="13" font-family="${fontSans}">${escXml(c.roleTitle)}${c.runnerUp ? ` ｜ 隐藏副人格：${escXml(c.runnerUp.name)} ${c.runnerUp.matchScore}%` : ""}</text>
+  <text x="138" y="108" fill="${escXml(pAccentText)}" font-size="13" font-family="${fontSans}">${escXml(c.roleTitle)}${c.runnerUp && !c.battle ? ` ｜ 隐藏副人格：${escXml(c.runnerUp.name)} ${c.runnerUp.matchScore}%` : ""}</text>
   <rect x="36" y="124" width="${W - 72}" height="50" rx="10" fill="rgba(15,10,26,0.58)" stroke="${escXml(pPrimary)}" stroke-opacity="0.55" />
   <text x="52" y="146" fill="#f8fafc" font-size="13" font-weight="600" font-family="${fontSans}">“${escXml(wrapUnits(c.quote, 42)[0] || "")}”</text>
-  <text x="52" y="165" fill="#cbd5e1" font-size="11.5" font-family="${fontSans}">${escXml(wrapUnits(c.shownReasons.join(" · "), 48)[0] || "")}</text>`
+  <text x="52" y="165" fill="#cbd5e1" font-size="11.5" font-family="${fontSans}">${escXml(facetsText(c) || wrapUnits(c.shownReasons.join(" · "), 48)[0] || "")}</text>`
       : `<rect x="36" y="28" width="164" height="24" rx="6" fill="${escXml(pPrimary)}" />
   <text x="118" y="44" text-anchor="middle" fill="#1f1607" font-size="12" font-weight="800" font-family="${fontMono}">${escXml(v.personaBadge)}</text>
   <text x="36" y="88" fill="#fef3c7" font-size="28" font-weight="800" font-family="${fontSans}">${escXml(v.userName)} · ${escXml(v.personaTitle)}</text>
@@ -698,7 +706,7 @@ function buildStaticSvg(recap, narrative, theme, safe) {
   <text x="36" y="42" fill="${escXml(pAccentText)}" font-size="12" font-family="${fontMono}">$ dev-wrapped --user ${escXml(v.userName)} · ${escXml(recap.meta.period.label)}</text>
   <text x="36" y="88" fill="#f8fafc" font-size="30" font-weight="800" font-family="${fontSans}">${escXml(v.personaTitle)}</text>
   ${heroCorner}
-  <text x="36" y="114" fill="#94a3b8" font-size="13" font-family="${fontSans}">${escXml(wrapUnits(c ? c.quote : v.oneLiner, 36)[0] || "")}</text>
+  <text x="36" y="114" fill="#94a3b8" font-size="13" font-family="${fontSans}">${escXml(facetsText(c) || wrapUnits(c ? c.quote : v.oneLiner, 36)[0] || "")}</text>
   ${statCards}
   <rect x="36" y="236" width="688" height="156" rx="14" fill="rgba(15,23,42,0.72)" stroke="rgba(148,163,184,0.18)" />
   <text x="54" y="260" fill="${escXml(pAccentText)}" font-size="12" font-family="${fontMono}">MONTHLY PULSE // 月度活跃曲线</text>
@@ -723,8 +731,8 @@ async function main() {
   if (!VALID_THEMES.has(options.theme)) {
     throw new Error(`Unsupported --theme "${options.theme}". Expected one of: receipt, cyber, rpg.`);
   }
-  if (options.cast && options.cast !== "default" && options.cast !== "marvel") {
-    throw new Error(`Unsupported --cast "${options.cast}". Expected "default" or "marvel".`);
+  if (!options.personaPack && options.cast != null && options.cast !== "default" && !CAST_NAMES.includes(options.cast)) {
+    throw new Error(`Unsupported --cast "${options.cast}". Expected default or ${CAST_NAMES.join(", ")}.`);
   }
   if (!options.htmlOut && !options.svgOut && !options.receiptOut) {
     throw new Error("Specify at least one output: --html-out, --svg-out, or --receipt-out.");
@@ -755,7 +763,7 @@ async function main() {
       rawStripped: effectiveStrip,
       recap,
       narrative,
-      emblems: getAllEmblemsMap(),
+      emblems: getAllEmblemsMap(recap.character?.emblemId),
       receiptSafe,
       receiptPersonal,
     };

@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 年终卡片新增火影忍者、海贼王、龙珠、名侦探柯南、三国演义和西游记。使用 `--cast all` 跨系列匹配 68 位角色并查看战斗与团队人格。默认仍关闭角色画像，无需更改旧脚本。
+
 - `dev-wrapped` Skill 新增英雄角色画像能力（`--cast marvel` / `--persona-pack <file.json>` / `--character <id>` / `--avatar <image>`）：内置 8 位漫威工程角色加权匹配器（含隐藏副人格 `runnerUp`）与 8 套原创矢量 SVG 图腾，三套卡片皮肤自动联动角色配色，支持离线 Base64 内嵌本地头像且兼容旧版 `recap.json` 与 `--safe --strip-raw` 物理脱敏。
 
 - 新增只读命令 `system capabilities` 和 `skills show <name>`。小跃支持最多四步的工具调用、按需读取内置技能和逐次确认 TRAE 技能安装。旧 CLI 可继续使用四项固定查询。

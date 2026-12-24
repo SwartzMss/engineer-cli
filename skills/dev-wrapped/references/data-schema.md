@@ -87,4 +87,4 @@
 - `bossFight`：年度硬骨头事件（有 `issues[]` 时按耗时 × 讨论数 × 重开数 × 关联提交 × 严重度综合评选；无问题单时自动降级到 GitLab 讨论最激烈的 MR 或本地 Git 最密集的连续提交战役）。
 - `rpgStats`：五维能力值（0–100）：`delivery`（交付力）、`bugHunting`（排雷力）、`refactoring`（重构力）、`resilience`（抗压力）、`teamwork`（协作力），附计算透明说明。
 - `persona` & `achievements[]`：确定性规则生成的人设称号与 4–6 枚稀有度成就（`SSR` / `SR` / `R`），可被 `narrative.json` 覆盖或润色。
-- `character`（可选）：启用 `--cast marvel` 或 `--persona-pack` 时生成的角色画像对象（`id`、`name`、`alias`、`codename`、`roleTitle`、`rarity`、`matchScore`、`runnerUp`、`matchReasons`、`safeMatchReasons`、`quote`、`emblemId`、`palette`、`avatarDataUri`）；未启用时为 `null`，详见 [英雄角色画像指南](character-cast.md)。
+- `character`（可选）：启用内置系列（`--cast all` 额外提供 `series`、`battle` 和 `teamwork`） 或 `--persona-pack` 时生成的角色画像对象（`id`、`name`、`alias`、`codename`、`roleTitle`、`rarity`、`matchScore`、`runnerUp`、`matchReasons`、`safeMatchReasons`、`quote`、`emblemId`、`palette`、`avatarDataUri`）；未启用时为 `null`，详见 [英雄角色画像指南](character-cast.md)。
