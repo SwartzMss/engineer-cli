@@ -61,3 +61,17 @@ export async function registerSelectedDomain(
   domainModule.registerDomain(program);
   return true;
 }
+
+/** Build a separate command tree without parsing arguments or running actions. */
+export async function capabilities() {
+  const { Command } = await import("commander");
+  const { getCommandMetadata } = await import("./metadata.js");
+  const root = new Command();
+  for (const name of Object.keys(domains)) await registerSelectedDomain(root, name);
+  function leaves(node: Command): Command[] {
+    return node.commands.length ? node.commands.flatMap(leaves) : [node];
+  }
+  return { commands: leaves(root).map(command => ({
+    ...getCommandMetadata(command), description: command.description(),
+  })) };
+}

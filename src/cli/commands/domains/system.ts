@@ -7,6 +7,11 @@ export function registerDomain(program: Command): void {
     .command("system")
     .description("Inspect or update the local CLI runtime.");
 
+  const catalog = system.command("capabilities")
+    .description("List registered commands and their declared access types.");
+  setCommandMetadata(catalog, { name: "system capabilities", access: "read" });
+  attachCommandAction(catalog, async () => (await import("../register.js")).capabilities());
+
   const status = system
     .command("status")
     .description("Show CLI runtime and environment status.");

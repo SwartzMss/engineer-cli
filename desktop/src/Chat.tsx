@@ -2,14 +2,22 @@ import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import "./chat.css";
 
-type Entry = { role: "user" | "assistant"; content: string; tool?: string };
+type Entry = { role: "user" | "assistant"; content: string; tool?: string; steps?: string[] };
 type Settings = { base: string; model: string };
-type Answer = { content: string; tool: string };
+type Preview = { action: string; skill: string; path: string; packageVersion: string };
+type Answer = { content: string; steps: string[]; preview?: Preview };
 const configKey = "assistant.model.v1";
 const historyKey = "assistant.chat.v1";
 const names: Record<string,string> = {
-  runtime: "本机环境", skills: "TRAE 技能", updates: "自动更新状态", themes: "PPT 主题",
+  load_skill: "读取技能", preview_install: "预览安装", runtime: "本机环境", skills: "TRAE 技能", updates: "自动更新状态", themes: "PPT 主题",
 };
+
+function Trace({ steps }: { steps: string[] }) {
+  return steps.length ? <small>{steps.map((step,i) => {
+    const [name, skill] = step.split(":");
+    return [i+1+".", names[name] ?? name, skill].filter(Boolean).join(" ");
+  }).join(" → ")}</small> : null;
+}
 
 function saved() {
   try {
@@ -41,14 +49,19 @@ export function Chat({ active }: { active: boolean }) {
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("");
   const [partial, setPartial] = useState("");
-  const [tool, setTool] = useState("");
+  const [steps, setSteps] = useState<string[]>([]);
+  const [skills, setSkills] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
+  const [installing, setInstalling] = useState(false);
+  const blocked = !!pending || !!preview;
+
   const [error, setError] = useState("");
   const feed = useRef<HTMLDivElement>(null);
   const changed = config.base !== base.trim() || config.model !== model.trim();
 
   useEffect(() => {
     if (active && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [active, partial, pending, rows]);
+  }, [active, partial, pending, rows, steps, preview]);
 
   function clear() {
     setRows([]);
@@ -75,31 +88,55 @@ export function Chat({ active }: { active: boolean }) {
     catch { setError("设置仅本次有效，本机存储不可用。"); }
   }
 
+  function remember(next: Entry[]) {
+    setRows(next);
+    try { localStorage.setItem(historyKey, JSON.stringify({ ...config, rows: next })); }
+    catch { setError("本次回复未保存到本机。"); }
+  }
+
+  async function decide(approve: boolean) {
+    if (!preview || installing) return;
+    setInstalling(true);
+    let content = "已取消安装 " + preview.skill;
+    try {
+      if (approve) {
+        await invoke("approve_install", { preview });
+        content = "已安装 " + preview.skill + " · " + preview.packageVersion;
+      }
+    } catch (reason) {
+      content = "未确认安装结果，请重新检查 " + preview.skill;
+      setError(String(reason));
+    } finally {
+      remember(rows.map((row, i) => i === rows.length - 1 ? { ...row, content } : row));
+      setPreview(undefined);
+      setInstalling(false);
+    }
+  }
+
   async function submit() {
     const text = draft.trim();
-    if (!text || pending || editing) return;
+    if (!text || blocked || editing) return;
     setPending(text);
     setDraft("");
     setPartial("");
     setError("");
-    setTool("");
+    setSteps([]);
     let live = true;
     const events = new Channel<{ text?: string; tool?: string }>();
     events.onmessage = event => {
       if (!live) return;
-      if (event.tool) { setTool(event.tool); setPartial(""); }
+      if (event.tool) { setSteps(old => [...old, event.tool!]); setPartial(""); }
       if (event.text) setPartial(previous => previous + event.text);
     };
     const user: Entry = { role: "user", content: text };
     try {
       const answer = await invoke<Answer>("chat", {
-        ...config, key: key.trim(), tools, events,
+        ...config, key: key.trim(), tools, skills: tools && skills, events,
         messages: [...rows, user].map(({ role, content }) => ({ role, content })),
       });
-      const next: Entry[] = [...rows.slice(-18), user, { role: "assistant", ...answer }];
-      setRows(next);
-      try { localStorage.setItem(historyKey, JSON.stringify({ ...config, rows: next })); }
-      catch { setError("本次回复未保存到本机。"); }
+      const { preview: plan, steps, content } = answer;
+      if (plan?.action === "install") setPreview(plan);
+      remember([...rows.slice(-18), user, { role: "assistant", content, steps }]);
     } catch (reason) {
       setError(String(reason));
       setDraft(text);
@@ -111,12 +148,12 @@ export function Chat({ active }: { active: boolean }) {
 
   return <div className="chat" hidden={!active}>
     <div className="bar">
-      <button disabled={!!pending} onClick={() => edit(true)}>{config.model || "配置模型"} · 设置</button>
-      <button disabled={!!pending || !rows.length} onClick={clear}>清空对话</button>
+      <button disabled={blocked} onClick={() => edit(true)}>{config.model || "配置模型"} · 设置</button>
+      <button disabled={blocked || !rows.length} onClick={clear}>清空对话</button>
     </div>
     {editing ? <section>
       <label>API 地址（含版本路径）<input value={base} placeholder="http://localhost:8000/v1"
-        onChange={e => { setBase(e.target.value); setKey(""); setTools(false); }} /></label>
+        onChange={e => { setBase(e.target.value); setKey(""); setTools(false); setSkills(false); }} /></label>
       <label>模型名<input value={model} placeholder="服务端提供的模型 ID" onChange={e => setModel(e.target.value)} /></label>
       <label>API Key（可选，仅当前窗口）<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} /></label>
       {base.toLowerCase().startsWith("http:") && <p>HTTP 明文传输，仅用于可信内网。建议使用 HTTPS。</p>}
@@ -126,20 +163,33 @@ export function Chat({ active }: { active: boolean }) {
       <div className="thread" ref={feed}>
         {!rows.length && !pending && <p>你好，我是小跃。可以问我工程问题，或开启只读工具后查询本机状态。</p>}
         {rows.map((row, i) => <article key={i} className={row.role}>
-          {row.tool && <small>已查询 · {names[row.tool]}</small>}{row.content}
+          <Trace steps={row.steps ?? (row.tool ? [row.tool] : [])} />{row.content}
         </article>)}
         {pending && <><article className="user">{pending}</article>
-          <article>{tool && <small>查询 · {names[tool]}</small>}{partial || "正在生成…"}</article></>}
+          <article><Trace steps={steps} />{partial || "正在生成…"}</article></>}
+        {preview && <section className="approval">
+          <strong>安装到 TRAE 全局技能目录</strong>
+          <p>{preview.skill} · {preview.packageVersion}</p>
+          <code>{preview.path}</code>
+          <div className="bar">
+            <button disabled={installing} onClick={() => decide(false)}>拒绝</button>
+            <button className="primary" disabled={installing} onClick={() => decide(true)}>
+              {installing ? "安装中…" : "确认安装"}
+            </button>
+          </div>
+        </section>}
       </div>
-      <label><input type="checkbox" checked={tools} disabled={!!pending} onChange={e => setTools(e.target.checked)} />
-        允许模型查询环境、技能、更新或主题并接收摘要</label>
-      <textarea value={draft} disabled={!!pending} maxLength={12000} placeholder="输入问题，Enter 发送，Shift + Enter 换行"
+      <label><input type="checkbox" checked={tools} disabled={blocked} onChange={e => { setTools(e.target.checked); setSkills(false); }} />
+        允许查询环境、技能、更新或主题并接收摘要（最多 4 步）</label>
+      {tools && <label><input type="checkbox" checked={skills} disabled={blocked} onChange={e => setSkills(e.target.checked)} />
+        允许模型读取内置 SKILL.md、申请安装（需逐次确认）</label>}
+      <textarea value={draft} disabled={blocked} maxLength={12000} placeholder="输入问题，Enter 发送，Shift + Enter 换行"
         onChange={e => setDraft(e.target.value)} onKeyDown={e => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); }
         }} />
       <div className="bar"><small>本机明文保留最近 10 轮，随问题发给当前模型</small>
         {pending ? <button onClick={() => void invoke("stop_chat")}>停止生成</button> :
-          <button className="primary" disabled={!draft.trim()} onClick={submit}>发送</button>}</div>
+          <button className="primary" disabled={blocked || !draft.trim()} onClick={submit}>发送</button>}</div>
     </>}
     {error && <p role="alert">{error}</p>}
   </div>;

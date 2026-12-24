@@ -261,6 +261,12 @@ async function updateOne(skill: Skill, target: Target, version: string): Promise
   }
 }
 
+export async function showSkill(name: string) {
+  const skill = (await packagedSkills()).find(item => item.name === name);
+  if (!skill) error("SKILL_NOT_FOUND", "Unknown packaged Skill.", "Use engineer-cli skills list.");
+  return { name, content: await readFile(join(skill.source, "SKILL.md"), "utf8") };
+}
+
 export async function listSkills(options: Options) {
   const [skills, target, version] = await Promise.all([
     packagedSkills(), targetDirectory(options), packageVersion(),
