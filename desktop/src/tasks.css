@@ -28,3 +28,18 @@ dd { margin: 0; text-align: right; font: 600 13px Consolas, monospace; }
 .history small { margin-left: auto; }
 .success { color: #09664f; }
 .error, [role=alert] { color: #a03927; }
+
+.inbox { background: #fff; border-radius: 14px; margin-top: 14px; }
+.summary { width: 100%; padding: 12px 14px; border-radius: 14px; font-weight: 600; }
+.summary strong { color: #087564; font-size: 12px; }
+.summary small { float: right; }
+.messages { padding: 0 14px 14px; }
+.controls { display: flex; gap: 6px; flex-wrap: wrap; }
+.messages button { font-size: 12px; padding: 6px 9px; border-radius: 8px; background: #edf4f4; }
+.controls button[aria-pressed=true] { background: #165b55; color: white; }
+.controls button:disabled { opacity: .55; cursor: default; }
+.messages p { font-size: 13px; line-height: 1.5; margin: 7px 0; }
+.feed { max-height: 235px; overflow: auto; }
+.feed article { margin-top: 10px; border-top: 1px solid #deebe8; padding-top: 10px; }
+.feed button { float: right; }
+.feed b { color: #126456; }

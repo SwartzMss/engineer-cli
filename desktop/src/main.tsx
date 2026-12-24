@@ -11,6 +11,7 @@ const badges = { idle: "", sleep: "zᶻ", working: "↻", success: "✓", error:
 type Activity = keyof typeof badges;
 
 function Pet() {
+  const [notice, setNotice] = useState("");
   const [activity, setActivity] = useState<Activity>("idle");
   useEffect(() => {
     let timer: number;
@@ -26,7 +27,13 @@ function Pet() {
     }
     change("idle");
     const unlisten = getCurrentWindow().listen<Activity>("pet-activity", ({ payload }) => change(payload));
-    void setupPet().catch(console.error);
+    let dismiss: number;
+    const messages = getCurrentWindow().listen<string>("notice", ({ payload }) => {
+      window.clearTimeout(dismiss);
+      setNotice(payload);
+      if (payload) dismiss = window.setTimeout(() => setNotice(""), 8000);
+    });
+    void Promise.all([messages, setupPet()]).then(() => invoke("monitor_ready")).catch(console.error);
     function wake() {
       if (state === "idle" || state === "sleep") change("idle");
     }
@@ -34,13 +41,15 @@ function Pet() {
     return () => {
       window.clearTimeout(timer);
       document.documentElement.removeEventListener("pointerenter", wake);
+      window.clearTimeout(dismiss);
+      void messages.then(stop => stop());
       void unlisten.then(stop => stop());
     };
   }, []);
   const start = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
   return (
-    <button className={"pet " + activity} title="小跃 · 点击打开任务中心，拖动可移动"
+    <button className={"pet " + activity} title={notice || "小跃 · 点击打开任务中心，拖动可移动"}
       onPointerDown={event => {
         if (event.button !== 0) return;
         dragged.current = false;
@@ -57,14 +66,18 @@ function Pet() {
       }}
       onLostPointerCapture={() => { start.current = null; }}
       onClick={event => {
-        if (event.detail === 0 || !dragged.current) void invoke("show_status");
+        if (event.detail === 0 || !dragged.current) {
+          void invoke("show_status", { inbox: !!notice });
+          setNotice("");
+        }
       }}>
       <img src={new URL("./pet.svg", import.meta.url).href} draggable={false} alt="小跃" />
+      {notice && <span className="notice" role="status">{notice}</span>}
       {badges[activity] && <b aria-hidden="true">{badges[activity]}</b>}
     </button>
   );
 }
 
 createRoot(document.getElementById("root")!).render(
-  location.hash === "#status" ? <TaskCenter /> : <Pet />
+  ["#status", "#inbox"].includes(location.hash) ? <TaskCenter /> : <Pet />
 );

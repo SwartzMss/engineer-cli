@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Inbox } from "./Inbox";
 import "./tasks.css";
 
 const actions = {
@@ -93,7 +94,7 @@ export function TaskCenter() {
       if (!lock.current) void sync().catch(e => setError(String(e)));
     });
     void ready.then(sync).then(rows => {
-      if (!rows.length) void run("runtime");
+      if (!rows.length && location.hash !== "#inbox") void run("runtime");
     }).catch(e => setError(String(e)));
     return () => { void ready.then(stop => stop()); };
   }, []);
@@ -104,6 +105,7 @@ export function TaskCenter() {
       <div><small>ENGINEER CLI</small><h1>任务中心</h1></div>
       <span role="status">{busy ? "执行中" : "只读查询"}</span>
     </header>
+    <Inbox busy={busy} query={run} />
     <nav aria-label="快捷操作">
       {(Object.keys(actions) as Task[]).map(task =>
         <button key={task} disabled={busy} aria-pressed={(pending ?? item?.task) === task}
