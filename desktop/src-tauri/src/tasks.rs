@@ -65,6 +65,14 @@ fn parse(task: &str, bytes: &[u8]) -> Result<Value, String> {
     Ok(data.clone())
 }
 
+static CLI: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub async fn query(task: &str) -> Result<Value, String> {
+    let args = command(task)?;
+    let _guard = CLI.lock().await;
+    execute(task, args).await
+}
+
 async fn execute(task: &str, args: &[&str]) -> Result<Value, String> {
     let mut cmd = Command::new("node.exe");
     // Use the CLI's existing non-interactive path to skip post-command maintenance.
@@ -138,11 +146,11 @@ pub fn task_history(tasks: State<'_, Tasks>) -> Vec<Value> {
 
 #[tauri::command]
 pub async fn run_task(app: AppHandle, tasks: State<'_, Tasks>, task: String) -> Result<(), String> {
-    let args = command(&task)?;
+    command(&task)?;
     tasks.begin(&task)?;
     let _ = app.emit_to("pet", "pet-activity", "working");
     let start = Instant::now();
-    let result = execute(&task, args).await;
+    let result = query(&task).await;
     let state = tasks.finish(result, start.elapsed());
     let _ = app.emit_to("pet", "pet-activity", state);
     let _ = app.emit_to("status", "task-finished", ());

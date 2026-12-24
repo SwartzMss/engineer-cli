@@ -31,3 +31,10 @@ button { border: 0; padding: 0; font: inherit; cursor: pointer; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes jump { 50% { transform: translateY(-7%) rotate(8deg); } }
 @keyframes shake { 25% { transform: translateX(-4%); } 75% { transform: translateX(4%); } }
+
+.notice { position: absolute; bottom: 2px; padding: 5px 7px; background: #173949; color: white;
+  font: 600 12px "Microsoft YaHei", sans-serif; border-radius: 12px; border: 1px solid #92ffe3; }
+@media (max-width: 72px) {
+  .notice { font-size: 0; padding: 3px 6px; }
+  .notice::after { content: "消息"; font-size: 10px; }
+}

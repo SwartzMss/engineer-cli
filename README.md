@@ -4,7 +4,7 @@
 
 项目采用 **TypeScript + Node.js**。工程师和 Agent 使用同一套命令，支持人类可读文本和单行 JSON。
 
-Windows 用户可选用[桌面助手「小跃」](desktop/README.md)，点击桌宠查看本机环境、TRAE 技能、自动更新状态和 PPT 主题。桌面组件独立构建，不随 npm 包安装。
+Windows 用户可选用[桌面助手「小跃」](desktop/README.md)，点击桌宠查看本机环境、TRAE 技能、自动更新状态和 PPT 主题。消息中心可按需开启定时检查和免打扰。桌面组件独立构建，不随 npm 包安装。
 
 ## 环境要求
 
