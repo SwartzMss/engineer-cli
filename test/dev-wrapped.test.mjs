@@ -679,3 +679,44 @@ test("cross-cast aggregation, offline renders, explicit switching and invalid ca
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("Leapmotor cast stays separate, embeds 12 local illustrations and strips identity", async () => {
+  const { fleet } = await import("../skills/dev-wrapped/scripts/lib/garage.mjs");
+  const { motorSvg } = await import("../skills/dev-wrapped/scripts/lib/motor-card.mjs");
+  const recap = makeRecapFixture({});
+  recap.meta.user = {displayName: "PRIVATE_ID"};
+  assert.equal(fleet.length, 12);
+  const art = new Set();
+  for (const car of fleet) {
+    const match = matchCharacter(recap, {cast:"leapmotor", forcedCharacterId:car.model});
+    assert.equal(match.id,car.id);
+    assert.ok(match.matchScore >= 0 && match.matchScore <= 100);
+    const svg = await motorSvg(recap, car.id, {safe:true});
+    assert.doesNotMatch(svg.replace(/base64,[^"]+/, ""),/PRIVATE_ID|undefined|NaN/);
+    art.add(svg.match(/base64,([^"]+)/)[1]);
+    assert.throws(()=>matchCharacter(recap,{cast:"all",forcedCharacterId:car.id}),/Unknown character/);
+  }
+  assert.equal(art.size,12);
+  const dir = await mkdtemp(join(tmpdir(),"motor-"));
+  try {
+    const input = join(dir,"input.json"), html = join(dir,"index.html"), out = join(dir,"card.svg");
+    await writeFile(input,JSON.stringify(recap));
+    const res = await runNodeAsync(renderScript,["--recap",input,"--cast","leapmotor","--character","D19",
+      "--html-out",html,"--svg-out",out,"--safe","--strip-raw"]);
+    assert.equal(res.status,0,res.stderr);
+    for (const file of [html,out]) {
+      const data=await readFile(file,"utf8");
+      assert.match(data,/LP-D19-/);
+      assert.doesNotMatch(data,/PRIVATE_ID/);
+    }
+    const agg = await runNodeAsync(aggregateScript,["--input",sampleIssuesPath,"--cast","leapmotor","--out",input]);
+    assert.equal(agg.status,0,agg.stderr);
+    const auto=JSON.parse(await readFile(input,"utf8"));
+    assert.equal(auto.character.cast,"leapmotor");
+    const rerender = await runNodeAsync(renderScript,["--recap",input,"--svg-out",out]);
+    assert.equal(rerender.status,0,rerender.stderr);
+    assert.ok((await readFile(out,"utf8")).includes(auto.character.codename));
+  } finally {
+    await rm(dir,{recursive:true,force:true});
+  }
+});

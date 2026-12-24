@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- dev-wrapped 新增 `--cast leapmotor`，支持 12 款零跑概念车卡、离线图鉴、SVG 与 PNG 导出。原有角色及 `--cast all` 行为不变。
+
 - 年终卡片新增火影忍者、海贼王、龙珠、名侦探柯南、三国演义和西游记。使用 `--cast all` 跨系列匹配 68 位角色并查看战斗与团队人格。默认仍关闭角色画像，无需更改旧脚本。
 
 - `dev-wrapped` Skill 新增英雄角色画像能力（`--cast marvel` / `--persona-pack <file.json>` / `--character <id>` / `--avatar <image>`）：内置 8 位漫威工程角色加权匹配器（含隐藏副人格 `runnerUp`）与 8 套原创矢量 SVG 图腾，三套卡片皮肤自动联动角色配色，支持离线 Base64 内嵌本地头像且兼容旧版 `recap.json` 与 `--safe --strip-raw` 物理脱敏。

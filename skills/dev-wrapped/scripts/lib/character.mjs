@@ -1,3 +1,4 @@
+import { vehicleCharacter } from "./garage.mjs";
 import { extraHeroes } from "./casts.mjs";
 /**
  * character.mjs — Extensible hero persona matcher & avatar loader for dev-wrapped.
@@ -550,7 +551,7 @@ export async function loadPersonaPack(packPath) {
 
 const builtins = { marvel: MARVEL_HEROES, ...extraHeroes };
 builtins.all = Object.values(builtins).flat();
-export const CAST_NAMES = Object.keys(builtins);
+export const CAST_NAMES = [...Object.keys(builtins), "leapmotor"];
 
 function facets(scored, chosen, runner) {
   const used = new Set([chosen.hero.id, runner?.hero.id]);
@@ -571,6 +572,7 @@ function facets(scored, chosen, runner) {
  * Supports explicit hero override via `forcedCharacterId`.
  */
 export function matchCharacter(recap, { cast = "marvel", heroes = null, forcedCharacterId = null } = {}) {
+  if (!heroes && cast === "leapmotor") return vehicleCharacter(recap, forcedCharacterId);
   const crossSeries = !heroes && cast === "all";
   if (!heroes && !CAST_NAMES.includes(cast)) throw new Error('Unsupported --cast "' + cast + '"');
   heroes ??= builtins[cast];

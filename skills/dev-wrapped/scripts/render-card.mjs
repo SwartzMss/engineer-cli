@@ -9,6 +9,7 @@
  * - Plain-text terminal receipt (.txt)
  */
 
+import { motorHtml, motorSvg } from "./lib/motor-card.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,7 @@ Options:
   --recap <path>          Path to recap.json produced by aggregate-recap.mjs (required)
   --narrative <path>      Optional Agent-crafted narrative.json to personalize copy & hero
   --theme <name>          Initial/static theme: receipt | cyber | rpg (default: receipt)
+  --cast leapmotor        Use the standalone car layout instead of --theme (e.g. --character d19)
   --cast <default|${CAST_NAMES.join("|")}> Enable/switch character portrait cast (works on older recap.json too)
   --persona-pack <path>   Custom JSON persona pack file (overrides --cast)
   --character <id>        Force a specific hero ID from the active cast
@@ -752,10 +754,17 @@ async function main() {
     narrative = stripped.cleanNarrative;
   }
 
+  const motor = recap.character?.cast === "leapmotor" && !options.personaPack
+    ? await motorSvg(recap, recap.character.id, { safe:Boolean(options.safe || effectiveStrip) }) : null;
+  if (motor && options.htmlOut) {
+    const path = resolve(options.htmlOut);
+    await mkdir(dirname(path), {recursive:true});
+    await writeFile(path, motorHtml([{model:recap.character.codename, svg:motor}]), "utf8");
+  }
   const receiptSafe = buildTerminalReceipt(recap, narrative, true);
   const receiptPersonal = buildTerminalReceipt(recap, narrative, effectiveStrip);
 
-  if (options.htmlOut) {
+  if (!motor && options.htmlOut) {
     const template = await readFile(TEMPLATE_PATH, "utf8");
     const embeddedPayload = {
       initialTheme: options.theme,
@@ -781,11 +790,11 @@ async function main() {
   }
 
   if (options.svgOut) {
-    const svg = buildStaticSvg(recap, narrative, options.theme, Boolean(options.safe || effectiveStrip));
+    const svg = motor || buildStaticSvg(recap, narrative, options.theme, Boolean(options.safe || effectiveStrip));
     const svgPath = resolve(options.svgOut);
     await mkdir(dirname(svgPath), { recursive: true });
     await writeFile(svgPath, svg, "utf8");
-    console.error(`[render-card] Wrote static SVG (${options.theme}) -> ${svgPath}`);
+    console.error(`[render-card] Wrote static SVG (${motor ? "leapmotor" : options.theme}) -> ${svgPath}`);
   }
 
   if (options.receiptOut) {
