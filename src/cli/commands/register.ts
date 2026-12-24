@@ -2,6 +2,10 @@ import type { Command } from "commander";
 import { setCommandMetadata } from "./metadata.js";
 
 const domains = {
+  personality: {
+    description: "工程师十六型人格趣味自测。",
+    load: () => import("./domains/personality.js"),
+  },
   preferences: {
     description: "Manage personal collaboration preferences.",
     load: () => import("./domains/preferences.js"),
