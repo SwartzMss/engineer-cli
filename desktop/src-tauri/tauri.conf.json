@@ -17,13 +17,17 @@
         "alwaysOnTop": true, "skipTaskbar": true, "resizable": false, "center": true
       },
       {
-        "label": "status", "title": "小跃 · 本机环境", "width": 364, "height": 386,
-        "url": "index.html#status", "create": false, "center": true, "resizable": false
+        "label": "status", "title": "小跃 · 任务中心", "width": 520, "height": 620,
+        "url": "index.html#status", "create": false, "center": true, "minWidth": 380, "minHeight": 420
       }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
       "capabilities": [
+        {
+          "identifier": "task-events", "windows": ["status"],
+          "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+        },
         {
           "identifier": "pet-window",
           "windows": ["pet"],
