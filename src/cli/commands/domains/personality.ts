@@ -3,11 +3,11 @@ import { attachCommandAction, attachWriteCommandAction } from "../execute.js";
 import { setCommandMetadata } from "../metadata.js";
 
 export function registerDomain(program: Command): void {
-  const group = program.command("personality").description("工程师十六型人格趣味自测。");
+  const group = program.command("personality").description("十六型人格自测（含 A/T 扩展）。");
   for (const name of ["test", "questions"] as const) {
     const cmd = group.command(name)
-      .description(name === "test" ? "逐题输入 A/B，或通过标准输入传入整份答案。" : "查看题目与选项。")
-      .option("--quick", "只使用前 16 题（默认 60 题）");
+      .description(name === "test" ? "逐题输入 1–7，或通过标准输入传入整份答案。" : "查看题目与选项。")
+      .option("--quick", "只使用前 20 题（默认 60 题）");
     setCommandMetadata(cmd, { name: "personality " + name, access: "read" });
     attachCommandAction(cmd, async context => {
       const { run } = await import("../../handlers/personality.js");

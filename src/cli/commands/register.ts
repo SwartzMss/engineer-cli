@@ -3,7 +3,7 @@ import { setCommandMetadata } from "./metadata.js";
 
 const domains = {
   personality: {
-    description: "工程师十六型人格趣味自测。",
+    description: "十六型人格自测（含 A/T 扩展）。",
     load: () => import("./domains/personality.js"),
   },
   preferences: {

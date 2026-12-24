@@ -25,7 +25,7 @@ metadata:
 
 ## 适用场景
 
-- 用户主动要求工程师人格趣味自测时，查看 `engineer-cli personality --help`，由本人作答，不代填或自动写入协作偏好。
+- 用户主动要求十六型人格趣味自测时，查看 `engineer-cli personality --help`，由本人作答，不代填或自动写入协作偏好。
 
 - 用户询问 engineer-cli 是什么、如何使用或如何发现命令。
 - 用户需要查看 CLI、命令域或具体子命令的帮助。
