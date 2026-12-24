@@ -8,21 +8,21 @@ const axes = ["交付","持续","优化","质量","评审","跨仓"];
 const text = (x,y,value,size=22,color=ink,weight=500,anchor="start") =>
   `<text x="${x}" y="${y}" fill="${color}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}">${esc(value)}</text>`;
 
-function radar(values) {
+function radar(values, accent) {
   function point(i,r) {
     const a = i*Math.PI/3;
     return [208+Math.sin(a)*r, 885-Math.cos(a)*r];
   }
   const polygon = data => data.map((n,i)=>point(i,n)).join(" ");
-  return [24,48,72,96].map(r=>`<polygon points="${polygon(axes.map(()=>r))}" stroke="#406063" fill="none"/>`).join("") +
+  return [24,48,72,96].map(r=>`<polygon points="${polygon(axes.map(()=>r))}" stroke="#b6c8cc" fill="none"/>`).join("") +
     axes.map((name,i)=>{
       const [x,y] = point(i,133);
       const [u,v] = point(i,96);
-      return `<path d="M208 885L${u} ${v}" stroke="#406063"/>`+
-        text(x,y+6,name,20,"#e4f4ed",500,"middle");
+      return `<path d="M208 885L${u} ${v}" stroke="#b6c8cc"/>`+
+        text(x,y+6,name,20,"#34485a",500,"middle");
     }).join("") +
-    `<polygon points="${polygon(values.map(n=>.96*n))}" fill="#77eed0" fill-opacity=".27" stroke="#77eed0" stroke-width="3"/>`+
-    values.map((n,i)=>{const [x,y]=point(i,.96*n);return `<circle cx="${x}" cy="${y}" r="4" fill="#bcffea"/>`;}).join("");
+    `<polygon points="${polygon(values.map(n=>.96*n))}" fill="${accent}" fill-opacity=".27" stroke="${accent}" stroke-width="3"/>`+
+    values.map((n,i)=>{const [x,y]=point(i,.96*n);return `<circle cx="${x}" cy="${y}" r="4" fill="${accent}"/>`;}).join("");
 }
 
 export async function motorSvg(recap, id, { safe=false, sample=false }={}) {
@@ -37,27 +37,38 @@ export async function motorSvg(recap, id, { safe=false, sample=false }={}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="1180" viewBox="0 0 800 1180" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
   <title>零跑 ${car.model} · 年度座驾</title>
   <rect width="800" height="1180" fill="white"/>
-  <path fill="${accent}" d="M0 0H800V12H0Z"/>
-  ${text(48,68,"LEAPMOTOR    /    DEV WRAPPED",21,accent,800)}
+  <rect x="10" y="10" width="780" height="1160" rx="48" fill="none" stroke="${accent}" stroke-opacity=".22" stroke-width="12"/>
+  <rect x="40" y="34" width="370" height="50" rx="25" fill="${accent}" fill-opacity=".09"/>
+  ${text(62,67,"LEAPMOTOR   /   MINI GARAGE",20,accent,800)}
   ${text(752,68,year+"  年度座驾    "+car.number+" / 12",21,ink,600,"end")}
-  <path d="M48 96H752" stroke="#d6e1df" stroke-width="2"/>
+
   ${text(44,198,car.model,car.id==="lafa5"?84:105,accent,800)}
   ${text(752,160,car.role,37,ink,700,"end")}
   ${text(752,201,driver+"  /  "+car.paint,22,muted,500,"end")}
-  <image x="134" y="213" width="532" height="404" xlink:href="data:image/jpeg;base64,${art}"/>
-  <rect x="48" y="575" width="194" height="42" rx="8" fill="${accent}"/>
+  <image x="180" y="202" width="440" height="370" xlink:href="data:image/jpeg;base64,${art}"/>
+  <g fill="#ffcb57">
+    <path d="M128 280Q132 314 159 317Q131 321 128 353Q124 320 97 317Q125 314 128 280Z"/>
+    <path d="M661 402Q664 426 685 430Q664 434 661 458Q658 434 637 430Q658 426 661 402Z"/>
+  </g>
+  <path fill="#ff96a7" d="M650 307C598 279 631 248 649 271C666 245 703 275 650 307Z"/>
+  <circle cx="169" cy="268" r="8" fill="${accent}" opacity=".5"/>
+  <circle cx="700" cy="393" r="9" fill="${accent}" opacity=".45"/>
+  <circle cx="152" cy="457" r="11" fill="#ffc9bc"/>
+  <rect x="48" y="575" width="194" height="42" rx="21" fill="${accent}"/>
   ${text(145,603,plate,20,"#ffffff",700,"middle")}
   ${text(752,604,"风格契合度   "+score+"%",23,accent,700,"end")}
-  ${text(400,672,car.quote,27,ink,600,"middle")}
-  <rect x="20" y="712" width="760" height="448" rx="28" fill="#0d292e"/>
-  ${radar(values)}
-  ${text(408,775,"年度趣味里程",21,"#bdd3d2")}
-  ${text(406,841,distance.toLocaleString("en-US")+" km",46,"#83f2cf",700)}
-  ${text(408,891,"主题配置  /  "+car.perk,24,"#fff",600)}
-  ${stats.map(([k,n],i)=>text(408+(i%2)*163,941+Math.floor(i/2)*46,k+"  "+(n??"—"),20,"#d9ece9")).join("")}
-  <path d="M56 1052H744" stroke="#406063"/>
-  ${text(56,1097,"趣味换算    每次提交 2 km   ·   每次评审 5 km   ·   每个已解决问题 10 km",19,"#c3d9d7")}
-  ${text(56,1134,"工程复盘纪念卡    /    非官方概念插画，里程与雷达图仅供娱乐",17,"#9abbbb")}
+  <path d="M384 638L400 619L416 638" fill="${accent}" fill-opacity=".09"/>
+  <rect x="72" y="638" width="656" height="60" rx="30" fill="${accent}" fill-opacity=".09"/>
+  ${text(400,677,car.quote,26,accent,700,"middle")}
+  <rect x="32" y="716" width="736" height="432" rx="38" fill="${accent}" fill-opacity=".065"/>
+  ${radar(values, accent)}
+  ${text(408,775,"年度趣味里程",21,muted)}
+  ${text(406,841,distance.toLocaleString("en-US")+" km",46,accent,700)}
+  ${text(408,891,"主题配置  /  "+car.perk,24,ink,600)}
+  ${stats.map(([k,n],i)=>text(408+(i%2)*163,941+Math.floor(i/2)*46,k+"  "+(n??"—"),20,ink)).join("")}
+  <path d="M56 1052H744" stroke="#b6c8cc"/>
+  ${text(56,1090,"趣味换算    每次提交 2 km   ·   每次评审 5 km   ·   每个已解决问题 10 km",19,muted)}
+  ${text(56,1128,"工程复盘纪念卡    /    非官方概念插画，里程与雷达图仅供娱乐",17,muted)}
   </svg>`;
 }
 
