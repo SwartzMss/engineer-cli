@@ -12,7 +12,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { loadPersonaPack, MARVEL_HEROES, matchCharacter } from "./lib/character.mjs";
+import { loadPersonaPack, CAST_NAMES, matchCharacter } from "./lib/character.mjs";
 
 const LANGUAGE_MAP = {
   ".ts": "TypeScript",
@@ -79,7 +79,7 @@ Options:
   --input <path>          Provider JSON file (repeatable; git/gitlab/issues/custom)
   --period-label <text>   Display label for this recap (e.g. "2026 年度代码记忆")
   --display-name <text>   Override engineer display name
-  --cast <default|marvel> Optional character portrait cast (default: default)
+  --cast <default|${CAST_NAMES.join("|")}> Optional character portrait cast (default: default)
   --persona-pack <path>   Custom JSON persona pack file (overrides --cast)
   --character <id>        Force a specific hero ID from the selected cast
   --safe                  Strict anonymization: strip raw repo/MR/issue/colleague names
@@ -117,7 +117,7 @@ function parseArgs(argv) {
     } else if (arg === "--display-name") {
       options.displayName = argv[++i] ?? "";
     } else if (arg === "--cast") {
-      options.cast = (argv[++i] ?? "default").toLowerCase();
+      options.cast = (argv[++i] ?? "").toLowerCase();
     } else if (arg === "--persona-pack") {
       options.personaPack = argv[++i] ?? null;
     } else if (arg === "--character") {
@@ -669,6 +669,9 @@ function buildTerminalReceipt(recap, safeMode) {
     ...(recap.character
       ? [`  HERO    : ${recap.character.name}${recap.character.alias ? ` (${recap.character.alias})` : ""} · ${recap.character.matchScore}%`]
       : []),
+    ...(recap.character?.battle && recap.character.teamwork
+      ? [`  隐藏：${recap.character.runnerUp.name} · 战斗：${recap.character.battle.name} · 团队：${recap.character.teamwork.name}`]
+      : []),
     `  RHYTHM  : ${r.archetype} (Peak ${r.peakHourRange})`,
     dash,
     row("ACTIVE DAYS", `${s.activeDays} days`),
@@ -787,8 +790,8 @@ async function main() {
   if (options.inputs.length === 0) {
     throw new Error("At least one --input <source.json> is required. Run with --help for usage.");
   }
-  if (!options.personaPack && options.cast !== "default" && options.cast !== "marvel") {
-    throw new Error(`Unsupported --cast "${options.cast}". Expected "default" or "marvel" (or use --persona-pack).`);
+  if (!options.personaPack && options.cast !== "default" && !CAST_NAMES.includes(options.cast)) {
+    throw new Error(`Unsupported --cast "${options.cast}". Expected default or ${CAST_NAMES.join(", ")} (or use --persona-pack).`);
   }
 
   const loadedSources = [];
@@ -1276,10 +1279,9 @@ async function main() {
       heroes: pack.heroes,
       forcedCharacterId: options.character,
     });
-  } else if (options.cast === "marvel" || options.character) {
+  } else if (CAST_NAMES.includes(options.cast) || options.character) {
     recap.character = matchCharacter(recap, {
-      cast: "marvel",
-      heroes: MARVEL_HEROES,
+      cast: CAST_NAMES.includes(options.cast) ? options.cast : "marvel",
       forcedCharacterId: options.character,
     });
   }

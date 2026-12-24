@@ -1,3 +1,4 @@
+import { portrait } from "./portraits.mjs";
 /**
  * emblems.mjs — Original geometric vector SVG emblems for dev-wrapped hero personas.
  * Pure Node.js ESM (Node 18.19+), zero external dependencies, zero copyrighted bitmap assets.
@@ -19,6 +20,8 @@ function wrapSvg(body, { size = 72, x = null, y = null, className = "" } = {}) {
  */
 export function getEmblemInnerSvg(emblemId, variant = "color") {
   const mono = variant === "mono";
+  const bust = portrait(emblemId, mono);
+  if (bust) return bust;
   const ink = "#1c1f23";
   const paper = "#fdfbf6";
 
@@ -221,7 +224,7 @@ export function renderEmblemSvg(emblemId, variant = "color", options = {}) {
 /**
  * Exports all built-in emblem strings (both color and mono) for offline HTML embedding.
  */
-export function getAllEmblemsMap() {
+export function getAllEmblemsMap(selectedId) {
   const ids = [
     "arc-reactor",
     "time-mandala",
@@ -233,6 +236,7 @@ export function getAllEmblemsMap() {
     "tactical-radar",
     "custom-star",
   ];
+  if (portrait(selectedId, false)) ids.push(selectedId);
   const map = {};
   for (const id of ids) {
     map[id] = {

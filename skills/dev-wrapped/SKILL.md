@@ -1,6 +1,6 @@
 ---
 name: dev-wrapped
-description: "工程师年度/阶段复盘与情绪价值卡片 Skill。基于本地 Git 仓库、GitLab（只读 API）及可扩展的问题单数据源，支持漫威英雄角色画像与可插拔角色包，生成终端小剧场、可脱敏分享的多皮肤卡片（HTML / SVG）和述职素材草稿。当用户要求制作年度代码总结、阶段性情绪价值报告、工程师 Wrapped 卡片，或结合提交与问题单整理复盘素材时使用。"
+description: "工程师年度/阶段复盘与情绪价值卡片 Skill。基于本地 Git 仓库、GitLab（只读 API）及可扩展的问题单数据源，支持七个系列的角色画像与可插拔角色包，生成终端小剧场、可脱敏分享的多皮肤卡片（HTML / SVG）和述职素材草稿。当用户要求制作年度代码总结、阶段性情绪价值报告、工程师 Wrapped 卡片，或结合提交与问题单整理复盘素材时使用。"
 metadata:
   requires:
     bins:
@@ -101,17 +101,17 @@ node scripts/render-card.mjs \
   --svg-out .wrapped/wrapped-card.svg \
   --receipt-out .wrapped/terminal-receipt.txt
 
-# 可选：开启漫威英雄角色画像（RPG 英雄卡最出片，支持 --character 覆写与 --avatar 内嵌头像）
+# 可选：开启七个系列的角色画像（RPG 英雄卡最出片，支持 --character 覆写与 --avatar 内嵌头像）
 node scripts/render-card.mjs \
   --recap .wrapped/recap.json \
-  --cast marvel \
+  --cast all \
   --theme rpg \
   --html-out .wrapped/wrapped-hero.html \
   --svg-out .wrapped/wrapped-hero.svg
 ```
 
 - 皮肤可选 `receipt`（编程小票风，默认）、`cyber`（赛博终端风）或 `rpg`（RPG 英雄面板风）；生成的单文件 HTML 内置三套皮肤实时切换、一键脱敏开关、原生离线 SVG/PNG 导出与述职草稿预览。
-- 角色画像默认关闭（`--cast default`），加 `--cast marvel` 开启内置 8 位漫威角色画像与专属配色/矢量图腾，或通过 `--persona-pack <file.json>` 接入自定义角色包（详见 [英雄角色画像指南](references/character-cast.md)）。
+- 角色画像默认关闭（`--cast default`），加 `--cast all` 从 7 个系列的 68 位角色中匹配，也可用 `--cast naruto --character kakashi` 指定角色，或通过 `--persona-pack <file.json>` 接入自定义角色包（详见 [英雄角色画像指南](references/character-cast.md)）。
 - 外发分享场景建议加 `--safe --strip-raw`，确保导出的 HTML 与 SVG 中不包含原始项目名和提交原文。
 - 先在回复中用精简的“终端小剧场”节奏展示核心高光，再告知产物路径与脱敏状态，以及未接入数据源的降级说明。
 
@@ -120,6 +120,6 @@ node scripts/render-card.mjs \
 - [统一数据契约与指标口径](references/data-schema.md)：Provider 输入格式、`recap.json` 结构与噪音过滤规则。
 - [Git 与 GitLab 采集指南](references/gitlab-source.md)：本地多仓扫描、GitLab 只读 API 权限、限流与内网证书配置。
 - [问题单与外部数据源扩展脚手架](references/issue-provider-scaffold.md)：如何把公司问题单 CLI / Jira / 飞书 / 禅道接入当前架子。
-- [英雄角色画像与可插拔角色包](references/character-cast.md)：漫威 8 英雄映射规则、纯 SVG 矢量图腾、本地头像内嵌与自定义 JSON 角色包。
+- [英雄角色画像与可插拔角色包](references/character-cast.md)：七个系列角色 ID 和匹配规则、纯 SVG 矢量图腾、本地头像内嵌与自定义 JSON 角色包。
 - [情绪价值文案与人设指南](references/storytelling-and-personas.md)：反 KPI 写作原则、`narrative.json` 结构与双模式文案规范。
 - [视觉卡片皮肤与脱敏规范](references/card-design.md)：三套离线皮肤设计说明、导出机制与隐私红线。

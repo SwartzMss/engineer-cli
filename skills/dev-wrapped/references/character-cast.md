@@ -1,8 +1,32 @@
 # 英雄角色画像与可插拔角色包（Character Cast）
 
-`dev-wrapped` 支持在原有工程复盘卡片基础上叠加**角色画像**（内置漫威复联 8 英雄映射 + 8 套原创极简矢量 SVG 图腾 + 角色专属主题色 + 可选本地头像内嵌），同时支持外挂任意自定义 JSON 角色包。
+`dev-wrapped` 支持在原有工程复盘卡片基础上叠加**角色画像**（7 个系列共 68 人 + 角色专属主题色 + 可选本地头像内嵌），同时支持外挂任意自定义 JSON 角色包。
 
 > 口径说明：角色匹配与契合度为基于聚合指标的**娱乐向个人画像**，用于增强情绪价值与分享趣味，**不是**能力评估或绩效考核口径。
+
+## 跨系列匹配与指定角色
+
+在技能目录运行以下示例。已有汇总文件可以直接重新渲染。
+
+```bash
+node scripts/render-card.mjs --recap .wrapped/recap.json --cast all --theme rpg --html-out .wrapped/all.html
+node scripts/render-card.mjs --recap .wrapped/recap.json --cast naruto --character kakashi --svg-out .wrapped/kakashi.svg --theme rpg
+```
+
+聚合和渲染均支持下表中的系列。默认关闭，指定角色时请同时给出系列或 `all`。自定义包优先。漫威仍沿用原有规则与图腾，新增系列使用可组合的 SVG 半身头像。用 `--avatar` 可以替换主头像。
+
+| 系列 | --cast | 角色及 --character |
+| --- | --- | --- |
+| 火影忍者 | `naruto` | 漩涡鸣人 `naruto`、宇智波佐助 `sasuke`、旗木卡卡西 `kakashi`、奈良鹿丸 `shikamaru`、春野樱 `sakura`、波风水门 `minato`、宇智波鼬 `itachi`、迈特凯 `guy`、大蛇丸 `orochimaru`、千手扉间 `tobirama` |
+| 海贼王 | `one-piece` | 路飞 `luffy`、索隆 `zoro`、娜美 `nami`、乌索普 `usopp`、山治 `sanji`、乔巴 `chopper`、罗宾 `robin`、弗兰奇 `franky`、布鲁克 `brook`、甚平 `jinbe` |
+| 龙珠 | `dragon-ball` | 孙悟空 `goku`、贝吉塔 `vegeta`、比克 `piccolo`、孙悟饭 `gohan`、布尔玛 `bulma`、克林 `krillin`、特兰克斯 `trunks`、孙悟天 `goten`、龟仙人 `roshi`、人造人18号 `android-18` |
+| 名侦探柯南 | `conan` | 柯南 `conan`、灰原哀 `haibara`、毛利小五郎 `kogoro`、阿笠博士 `agasa`、赤井秀一 `akai`、安室透 `amuro`、服部平次 `heiji`、怪盗基德 `kid`、毛利兰 `ran`、目暮警官 `megure` |
+| 三国演义 | `three-kingdoms` | 诸葛亮 `zhugeliang`、赵云 `zhaoyun`、曹操 `caocao`、刘备 `liubei`、关羽 `guanyu`、张飞 `zhangfei`、周瑜 `zhouyu`、司马懿 `simayi`、黄忠 `huangzhong`、孙权 `sunquan` |
+| 西游记 | `journey-to-the-west` | 孙悟空 `wukong`、唐僧 `tangseng`、猪八戒 `bajie`、沙僧 `shaseng`、白龙马 `bailong`、观音 `guanyin`、哪吒 `nezha`、二郎神 `erlang`、太上老君 `laojun`、镇元子 `zhenyuan` |
+
+新增角色各用三个指标计分。基础 44 分，按指标达到目标的比例分别最多加 28、17、9 分。缺失指标不加分，平分按角色 ID 排序。稀有度仅用于卡面装饰。数据少时匹配结果仅供娱乐。
+
+`--cast all` 在全部 68 人中选主人格和隐藏人格，再从主指标偏向攻坚修复、评审协作的新增角色中各选一人，四人互不重复。指定主人格时其余角色仍自动匹配。
 
 ## 1. 快速启用（无需重采数据）
 
