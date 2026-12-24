@@ -120,24 +120,24 @@ JSON 模式下，最终结果写入 stdout 且只占一行；进度事件写入 
 
 `--timeout <毫秒>` 用于 `system update`，设置 npm 更新检查与 Registry 请求的超时。默认 20000，接受 1 到 2147483647 之间的整数。
 
-## 工程师十六型人格自测（`personality`）
+## 十六型人格自测（`personality`）
 
-用 CI 排障、代码评审、架构设计等场景了解自己的工作偏好。原创趣味题库，非官方 MBTI，不用于招聘或绩效评估。无需模型或账号，答题和计分均在本地完成，不保存答案，不修改协作偏好。
+通过生活场景了解自己的偏好。原创趣味问卷，使用四组偏好与扩展的自我感受维度，共 16 个动物角色、32 种组合。非官方 MBTI，不用于诊断或招聘。答题、计分、图片导出均在本地完成，不保存答卷或修改协作偏好。
 
 ```bash
 engineer-cli personality test           # 完整版 60 题
-engineer-cli personality test --quick   # 快测 16 题
+engineer-cli personality test --quick   # 快测 20 题
 engineer-cli --yes personality html     # 新建 engineer-personality.html
 ```
 
-终端逐题输入 A 或 B 并回车，输入 `-` 返回上一题，Q 退出。用浏览器打开生成的 HTML，可从快测继续至 60 题，或下载 PNG 结果卡。可用 `--output quiz.html` 指定新文件，已有文件不会覆盖。省略全局 `--yes` 或指定 `--dry-run` 只预览路径。
+终端每题输入 1–7，1 为非常不同意，4 为中立，7 为非常同意。输入 `-` 回退，Q 退出。用现代浏览器打开生成的 HTML，可从快测续答，下载 PNG。可用 `--output quiz.html` 指定新文件，已有文件不会覆盖。省略全局 `--yes` 或指定 `--dry-run` 只预览路径。
 
-四组偏好分别对应交流与独处（E/I）、细节与模式（S/N）、逻辑与感受（T/F）、计划与灵活调整（J/P）。每题给相应一侧加一票，按各组多数票组合类型。快测平分时用 X 标记，完整版每组 15 题。
+外向/内向（E/I）、实感/直觉（S/N）、思考/情感（T/F）、判断/感知（J/P）决定角色。后缀 A/T 表示面对压力和评价时偏自信或敏感。按题目方向将 1–7 转为 −3 到 +3，维度均值线性换算为左右两侧合计 100% 的倾向值，平分记 X。百分比只描述本次作答，不代表人群排名或准确率。
 
-脚本先用 `engineer-cli --json personality questions --quick` 取得有序题目，再把等量 A/B 答案传给标准输入，支持小写和空白。完整模式两处都去掉 `--quick`。JSON 返回类型、各维度票数、候选类型、优势、盲点与协作建议。无效答案返回退出码 2。
+脚本用 `engineer-cli --json personality questions --quick` 读取有序题目及 scale，再向标准输入提供等量数字，可含空白。完整模式两处都去掉 `--quick`。旧版 A/B 答卷不能直接换算，请重新答题。JSON 的 type 包含后缀，base 为四字母类型，dimensions 的 left/right 为百分比。无效答案退出码为 2。
 
 ```bash
-echo ABBAABBAABBAABBA | engineer-cli --json personality test --quick
+echo 71567321541237563457 | engineer-cli --json personality test --quick
 ```
 
 ## 个人协作偏好

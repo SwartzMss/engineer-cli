@@ -17,6 +17,7 @@
   },
   "files": [
     "CHANGELOG.md",
+    "assets/personality.webp",
     "dist/**/*.js",
     "skills/code-review",
     "skills/dev-wrapped",
