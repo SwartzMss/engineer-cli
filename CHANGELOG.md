@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 小跃新增悬浮球模式，自动记住显示模式和位置，可从托盘移回屏幕中央。桌宠会显示休眠、检查中、成功与失败状态。
+
 - 新增可选的 Windows 桌面助手「小跃」，支持拖动、托盘隐藏、整窗鼠标穿透和本机环境检查。现有 CLI 安装、命令和 JSON 格式不变。
 
 - `ppt qa` 默认检测渲染工具，缺少工具时自动输出静态报告，无需安装办公软件。报告新增 mode、visualChecked、missingTools，静态模式的 pages[].image 为 null。依赖 PNG 的脚本请使用 `--mode visual`。仅传 `--strict` 仍强制视觉检查，允许降级时用 `--mode auto --strict`。不影响 ppt build。

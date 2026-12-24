@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use std::{path::PathBuf, time::Duration};
-use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, AppHandle, Manager, WindowEvent};
+use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, AppHandle, Emitter, Manager, WindowEvent};
 use tokio::{process::Command, time::timeout};
 
 fn cli_entry() -> Result<PathBuf, String> {
@@ -43,7 +43,15 @@ fn parse_status(bytes: &[u8]) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn runtime_status() -> Result<Value, String> {
+async fn runtime_status(app: AppHandle) -> Result<Value, String> {
+    let _ = app.emit_to("pet", "pet-activity", "working");
+    let result = read_status().await;
+    let activity = if result.is_ok() { "success" } else { "error" };
+    let _ = app.emit_to("pet", "pet-activity", activity);
+    result
+}
+
+async fn read_status() -> Result<Value, String> {
     let mut cmd = Command::new("node.exe");
     cmd.arg(cli_entry()?)
         .args(["--json", "system", "status"])
@@ -90,6 +98,9 @@ fn main() {
             let menu = MenuBuilder::new(app)
                 .text("status", "本机环境")
                 .text("show", "显示小跃并恢复交互")
+                .text("normal", "桌宠模式")
+                .text("compact", "悬浮球模式")
+                .text("reset", "移回屏幕中央")
                 .text("pass", "鼠标穿透")
                 .text("hide", "隐藏小跃")
                 .separator()
@@ -111,6 +122,14 @@ fn main() {
                             return;
                         }
                         "show" => pet.set_ignore_cursor_events(false).and_then(|_| pet.show()),
+                        "normal" | "compact" => pet
+                            .emit_to("pet", "pet-mode", event.id().as_ref() == "compact")
+                            .and_then(|_| pet.set_ignore_cursor_events(false))
+                            .and_then(|_| pet.show()),
+                        "reset" => pet
+                            .center()
+                            .and_then(|_| pet.set_ignore_cursor_events(false))
+                            .and_then(|_| pet.show()),
                         "pass" => pet.set_ignore_cursor_events(true),
                         "hide" => pet.hide(),
                         "exit" => return app.exit(0),
@@ -143,7 +162,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn reads_built_cli() {
-        let data = tauri::async_runtime::block_on(runtime_status()).unwrap();
+        let data = tauri::async_runtime::block_on(read_status()).unwrap();
         assert_eq!(data["platform"], "win32");
     }
 

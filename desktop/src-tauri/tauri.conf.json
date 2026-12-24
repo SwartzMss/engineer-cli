@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "label": "pet", "title": "小跃", "width": 108, "height": 108,
+        "label": "pet", "visible": false, "title": "小跃", "width": 108, "height": 108,
         "transparent": true, "decorations": false, "shadow": false,
         "alwaysOnTop": true, "skipTaskbar": true, "resizable": false, "center": true
       },
@@ -24,7 +24,16 @@
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
       "capabilities": [
-        { "identifier": "pet-drag", "windows": ["pet"], "permissions": ["core:window:allow-start-dragging"] }
+        {
+          "identifier": "pet-window",
+          "windows": ["pet"],
+          "permissions": [
+            "core:window:allow-start-dragging", "core:window:allow-available-monitors",
+            "core:window:allow-set-size", "core:window:allow-set-position",
+            "core:window:allow-outer-position", "core:window:allow-center",
+            "core:window:allow-show", "core:event:allow-listen", "core:event:allow-unlisten"
+          ]
+        }
       ]
     }
   },

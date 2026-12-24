@@ -23,3 +23,27 @@ p { display: grid; align-content: center; line-height: 1.8; overflow-wrap: anywh
 .refresh { background: #173949; color: white; padding: 12px; width: 100%; border-radius: 12px; }
 .refresh:hover { background: #145e59; }
 .refresh:disabled { opacity: .65; }
+
+.pet { position: relative; overflow: hidden; }
+.pet b {
+  position: absolute; top: 7%; right: 4%; display: grid; place-items: center;
+  width: 25vw; height: 25vw; border: 2px solid white; border-radius: 50%;
+  background: #173949; color: white; font: 700 17vw/1 "Segoe UI", sans-serif;
+}
+.sleep img { opacity: .72; transform: translateY(5%) rotate(-8deg); }
+.success b { background: #08795b; }
+.error b { background: #b83e28; }
+@media (max-width: 72px) {
+  .pet { border-radius: 50%; background: radial-gradient(circle at 40% 20%, #347079, #112438); }
+  .pet img { width: 74vw; }
+  .pet b { width: 30vw; height: 30vw; border-width: 1px; font-size: 21vw; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pet.sleep img { animation: none; }
+  .pet.working b { animation: spin 1s linear infinite; }
+  .pet.success img { animation: jump .45s ease-out 2; }
+  .pet.error img { animation: shake .28s ease-in-out 2; }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes jump { 50% { transform: translateY(-7%) rotate(8deg); } }
+@keyframes shake { 25% { transform: translateX(-4%); } 75% { transform: translateX(4%); } }
