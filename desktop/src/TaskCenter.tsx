@@ -1,3 +1,4 @@
+import { Chat } from "./Chat";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -58,6 +59,7 @@ function Details({ item }: { item: RecordItem }) {
 }
 
 export function TaskCenter() {
+  const [chat, setChat] = useState(false);
   const [log, setLog] = useState<RecordItem[]>([]);
   const [selected, select] = useState<number>();
   const [pending, setPending] = useState<Task>();
@@ -90,21 +92,24 @@ export function TaskCenter() {
   }
 
   useEffect(() => {
+    const showTasks = getCurrentWindow().listen("open-inbox", () => setChat(false));
     const ready = getCurrentWindow().listen("task-finished", () => {
       if (!lock.current) void sync().catch(e => setError(String(e)));
     });
     void ready.then(sync).then(rows => {
       if (!rows.length && location.hash !== "#inbox") void run("runtime");
     }).catch(e => setError(String(e)));
-    return () => { void ready.then(stop => stop()); };
+    return () => { void showTasks.then(stop => stop()); void ready.then(stop => stop()); };
   }, []);
 
   return <main>
     <header>
       <img src={new URL("./pet.svg", import.meta.url).href} alt="" />
-      <div><small>ENGINEER CLI</small><h1>任务中心</h1></div>
-      <span role="status">{busy ? "执行中" : "只读查询"}</span>
+      <div><small>ENGINEER CLI</small><h1>{chat ? "AI 对话" : "任务中心"}</h1></div>
+      <button onClick={() => setChat(!chat)}>{chat ? "任务中心" : "AI 对话"}</button>
     </header>
+    <Chat active={chat} />
+    <div hidden={chat}>
     <Inbox busy={busy} query={run} />
     <nav aria-label="快捷操作">
       {(Object.keys(actions) as Task[]).map(task =>
@@ -129,6 +134,7 @@ export function TaskCenter() {
         <time>{new Date(row.at).toLocaleTimeString("zh-CN")}</time>{actions[row.task][0]}
         <small className={row.state}>{labels[row.state]}</small>
       </button>)}
+    </div>
     </div>
   </main>;
 }
