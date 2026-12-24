@@ -1,0 +1,37 @@
+name: Windows desktop
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run build
+        working-directory: desktop
+      - run: cargo fmt --check
+        working-directory: desktop/src-tauri
+      - run: cargo test --locked
+        working-directory: desktop/src-tauri
+      - run: npm run tauri -- build --no-bundle
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engineer-assistant-windows-x64
+          path: desktop/src-tauri/target/release/engineer-assistant.exe
+          if-no-files-found: error

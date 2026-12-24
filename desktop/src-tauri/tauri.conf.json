@@ -1,0 +1,32 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Engineer Assistant",
+  "version": "0.1.0",
+  "identifier": "com.swartzmss.engineer-assistant",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "pet", "title": "小跃", "width": 108, "height": 108,
+        "transparent": true, "decorations": false, "shadow": false,
+        "alwaysOnTop": true, "skipTaskbar": true, "resizable": false, "center": true
+      },
+      {
+        "label": "status", "title": "小跃 · 本机环境", "width": 364, "height": 386,
+        "url": "index.html#status", "create": false, "center": true, "resizable": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
+      "capabilities": [
+        { "identifier": "pet-drag", "windows": ["pet"], "permissions": ["core:window:allow-start-dragging"] }
+      ]
+    }
+  },
+  "bundle": { "targets": ["nsis"], "icon": ["icons/icon.ico", "icons/icon.png"] }
+}
