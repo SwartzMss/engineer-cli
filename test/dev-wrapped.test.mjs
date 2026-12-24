@@ -7,12 +7,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+import { MARVEL_HEROES, matchCharacter } from "../skills/dev-wrapped/scripts/lib/character.mjs";
+import { getEmblemInnerSvg } from "../skills/dev-wrapped/scripts/lib/emblems.mjs";
+
 const skillRoot = fileURLToPath(new URL("../skills/dev-wrapped/", import.meta.url));
 const collectGitScript = join(skillRoot, "scripts", "collect-git.mjs");
 const collectGitLabScript = join(skillRoot, "scripts", "collect-gitlab.mjs");
 const aggregateScript = join(skillRoot, "scripts", "aggregate-recap.mjs");
 const renderScript = join(skillRoot, "scripts", "render-card.mjs");
 const sampleIssuesPath = join(skillRoot, "assets", "sample-issue-provider.json");
+const samplePackPath = join(skillRoot, "assets", "sample-persona-pack.json");
 
 function runNodeAsync(scriptPath, args, env = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
@@ -302,6 +306,313 @@ test("dev-wrapped end-to-end: git + mock gitlab + issue scaffold -> recap, cards
       server.closeAllConnections?.();
       await new Promise((resolvePromise) => server.close(resolvePromise));
     }
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+function makeRecapFixture(overrides = {}) {
+  return {
+    schemaVersion: "1.0",
+    meta: {
+      generatedAt: "2026-12-24T00:00:00.000Z",
+      period: { since: "2026-01-01", until: "2026-12-31", label: "2026 年度代码记忆" },
+      user: { displayName: "Secret Engineer", safeName: "匿名极客" },
+      strictSafe: false,
+      sources: [{ type: "git", label: "本地 Git 仓库", counts: { commits: 50, issues: 0 } }],
+    },
+    summary: {
+      totalCommits: 50,
+      activeDays: 20,
+      reposCount: 2,
+      additions: 2000,
+      deletions: 600,
+      netLines: 1400,
+      deleteRatio: 0.3,
+      mrsAuthored: 10,
+      mrsMerged: 8,
+      reviewsGiven: 2,
+      issuesResolved: 0,
+      highSeverityIssuesResolved: 0,
+      noiseFilesFiltered: 0,
+      ...(overrides.summary ?? {}),
+    },
+    rhythm: {
+      archetype: "稳健日行者",
+      archetypeTag: "节奏掌控者",
+      peakHour: 15,
+      peakHourRange: "15:00–16:00",
+      timeBuckets: { morning: 10, afternoon: 28, evening: 8, lateNight: 4 },
+      weekdayCounts: [0, 10, 10, 10, 10, 10, 0],
+      monthlyCounts: [{ month: "2026-08", commits: 50, mrs: 8, issues: 0 }],
+      heatmap: [],
+      longestStreakDays: 4,
+      longestStreakRange: "2026-08-01 ~ 2026-08-04",
+      quietestGapDays: 3,
+      quietestGapRange: "2026-08-10 ~ 2026-08-13",
+      busiestDay: { date: "2026-08-03", commits: 4 },
+      fridayAfternoonCommits: 1,
+      lateNightCommits: 2,
+      latestNightSpot: null,
+      ...(overrides.rhythm ?? {}),
+    },
+    codeStyle: {
+      avgCommitLines: 95,
+      styleTag: "稳扎稳打工程派",
+      topLanguages: [{ label: "TypeScript", files: 40, share: 80 }],
+      commitKeywords: [
+        { key: "feat", label: "feat / 新功能", count: 10 },
+        { key: "fix", label: "fix / 修复", count: 8 },
+      ],
+      topRepos: [{ name: "secret-repo-x", safeName: "核心仓库 #1", commits: 50, additions: 2000, deletions: 600, share: 100 }],
+      ...(overrides.codeStyle ?? {}),
+    },
+    commitSoul: { shortest: null, longest: null },
+    collaboration: {
+      hasCollabData: false,
+      topPartners: [],
+      ...(overrides.collaboration ?? {}),
+    },
+    bossFight: overrides.bossFight ?? null,
+    rpgStats: { delivery: 78, bugHunting: 72, refactoring: 68, resilience: 75, teamwork: 70 },
+    persona: {
+      id: "steady-keeper",
+      title: "稳健守门员",
+      badge: "SR · 长期主义派",
+      subtitle: "安静推进、稳步落地",
+      oneLiner: "secret-repo-x 里的每一步都走得稳。",
+      safeOneLiner: "核心工程里的每一步都走得稳。",
+      letter: "今年在 secret-repo-x 留下了不少足迹。",
+      safeLetter: "今年在核心工程留下了不少足迹。",
+      closingWish: "愿 2027 一切顺利。",
+    },
+    achievements: [
+      {
+        id: "demo",
+        icon: "⚡",
+        title: "连续在线",
+        subtitle: "心流连击",
+        safeSubtitle: "心流连击",
+        detail: "secret-repo-x 连续推进",
+        safeDetail: "核心仓库连续推进",
+        rarity: "SR",
+      },
+    ],
+    warnings: [],
+  };
+}
+
+test("marvel cast matches all 8 hero archetypes distinctly and provides valid color/mono emblems", () => {
+  const cases = [
+    {
+      expected: "iron-man",
+      recap: makeRecapFixture({
+        summary: { totalCommits: 120, reposCount: 4, mrsMerged: 160, additions: 5000, deletions: 800, deleteRatio: 0.16 },
+        rhythm: { lateNightCommits: 45, fridayAfternoonCommits: 1, busiestDay: { date: "2026-08-03", commits: 5 } },
+        codeStyle: {
+          avgCommitLines: 110,
+          commitKeywords: [{ key: "feat", count: 55 }, { key: "fix", count: 15 }],
+        },
+      }),
+    },
+    {
+      expected: "doctor-strange",
+      recap: makeRecapFixture({
+        summary: { totalCommits: 60, reposCount: 2, issuesResolved: 12, highSeverityIssuesResolved: 5 },
+        codeStyle: { commitKeywords: [{ key: "fix", count: 35 }, { key: "feat", count: 5 }] },
+        bossFight: { hasIssueData: true, key: "DTS-999", durationDays: 10 },
+      }),
+    },
+    {
+      expected: "captain-america",
+      recap: makeRecapFixture({
+        summary: { totalCommits: 70, activeDays: 60, reposCount: 2, reviewsGiven: 42 },
+        rhythm: { archetype: "稳健日行者", longestStreakDays: 12, fridayAfternoonCommits: 1 },
+        collaboration: {
+          hasCollabData: true,
+          topPartners: [
+            { name: "Partner One", safeName: "搭子 A", interactions: 20 },
+            { name: "Partner Two", safeName: "搭子 B", interactions: 14 },
+            { name: "Partner Three", safeName: "搭子 C", interactions: 8 },
+          ],
+        },
+      }),
+    },
+    {
+      expected: "hulk",
+      recap: makeRecapFixture({
+        summary: { totalCommits: 45, additions: 1200, deletions: 4800, deleteRatio: 4.0 },
+        codeStyle: {
+          avgCommitLines: 240,
+          commitKeywords: [{ key: "refactor", count: 22 }, { key: "perf", count: 8 }],
+        },
+      }),
+    },
+    {
+      expected: "spider-man",
+      recap: makeRecapFixture({
+        summary: { totalCommits: 90, reposCount: 2, mrsMerged: 10, additions: 2400, deletions: 900, deleteRatio: 0.37 },
+        rhythm: { fridayAfternoonCommits: 5, lateNightCommits: 2, quietestGapDays: 2 },
+        codeStyle: {
+          avgCommitLines: 38,
+          commitKeywords: [{ key: "feat", count: 20 }, { key: "fix", count: 20 }],
+        },
+      }),
+    },
+    {
+      expected: "black-widow",
+      recap: makeRecapFixture({
+        summary: { totalCommits: 35, reposCount: 1, mrsMerged: 6, additions: 1100, deletions: 400, deleteRatio: 0.36 },
+        rhythm: { fridayAfternoonCommits: 0, lateNightCommits: 1, quietestGapDays: 3 },
+        codeStyle: {
+          avgCommitLines: 48,
+          commitKeywords: [{ key: "feat", count: 6 }, { key: "fix", count: 6 }],
+        },
+      }),
+    },
+    {
+      expected: "thor",
+      recap: makeRecapFixture({
+        summary: { totalCommits: 32, activeDays: 8, reposCount: 2, additions: 6800, deletions: 900, deleteRatio: 0.13 },
+        rhythm: { busiestDay: { date: "2026-09-12", commits: 14 }, quietestGapDays: 18, fridayAfternoonCommits: 1 },
+        codeStyle: { avgCommitLines: 260, commitKeywords: [{ key: "feat", count: 8 }] },
+      }),
+    },
+    {
+      expected: "nick-fury",
+      recap: makeRecapFixture({
+        summary: { totalCommits: 55, reposCount: 12, mrsMerged: 20, reviewsGiven: 6, issuesResolved: 2, highSeverityIssuesResolved: 0 },
+        rhythm: { fridayAfternoonCommits: 1, lateNightCommits: 2, quietestGapDays: 3 },
+        collaboration: {
+          hasCollabData: true,
+          topPartners: [
+            { name: "Agent A", safeName: "搭子 A", interactions: 6 },
+            { name: "Agent B", safeName: "搭子 B", interactions: 5 },
+            { name: "Agent C", safeName: "搭子 C", interactions: 4 },
+            { name: "Agent D", safeName: "搭子 D", interactions: 3 },
+          ],
+        },
+      }),
+    },
+  ];
+
+  assert.equal(MARVEL_HEROES.length, 8);
+  for (const { expected, recap } of cases) {
+    const matched = matchCharacter(recap, { cast: "marvel", heroes: MARVEL_HEROES });
+    assert.equal(matched.id, expected, `Expected hero "${expected}", got "${matched.id}" (score ${matched.matchScore})`);
+    assert.ok(matched.matchScore >= 45 && matched.matchScore <= 98);
+    assert.ok(matched.runnerUp && matched.runnerUp.id !== matched.id);
+    assert.ok(matched.matchReasons.length > 0);
+    assert.ok(matched.safeMatchReasons.length > 0);
+    assert.ok(getEmblemInnerSvg(matched.emblemId, "color").includes("<"));
+    assert.ok(getEmblemInnerSvg(matched.emblemId, "mono").includes("<"));
+  }
+});
+
+test("render-card supports marvel cast on legacy recap.json, custom persona packs, Base64 avatar, safe stripping, and validation", async () => {
+  const workDir = await mkdtemp(join(tmpdir(), "engineer-cli-dev-wrapped-hero-"));
+  try {
+    // Legacy recap without `character` field
+    const legacyRecap = makeRecapFixture({
+      summary: { totalCommits: 60, reposCount: 2, issuesResolved: 8, highSeverityIssuesResolved: 4 },
+      codeStyle: { commitKeywords: [{ key: "fix", count: 30 }] },
+      bossFight: {
+        hasIssueData: true,
+        key: "SECRET-DTS-777",
+        safeKey: "#BOSS-01",
+        project: "secret-repo-x",
+        safeProject: "核心仓库 #1",
+        title: "Secret Bug",
+        safeTitle: "年度 1 号硬骨头",
+        durationDays: 9,
+        summary: "SECRET-DTS-777 在 secret-repo-x 历时 9 天",
+        safeSummary: "年度 1 号硬骨头在核心仓库 #1 历时 9 天",
+      },
+    });
+    const recapPath = join(workDir, "legacy-recap.json");
+    await writeFile(recapPath, JSON.stringify(legacyRecap, null, 2), "utf8");
+
+    const avatarPath = join(workDir, "secret-local-avatar-name.svg");
+    await writeFile(avatarPath, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#10b981"/></svg>', "utf8");
+
+    // 1. Render marvel cast + embedded avatar + strict safe stripping across all 3 themes
+    for (const theme of ["rpg", "cyber", "receipt"]) {
+      const htmlOut = join(workDir, `hero-${theme}.html`);
+      const svgOut = join(workDir, `hero-${theme}.svg`);
+      const receiptOut = join(workDir, `hero-${theme}.txt`);
+      const res = await runNodeAsync(renderScript, [
+        "--recap", recapPath,
+        "--cast", "marvel",
+        "--avatar", avatarPath,
+        "--theme", theme,
+        "--safe",
+        "--strip-raw",
+        "--html-out", htmlOut,
+        "--svg-out", svgOut,
+        "--receipt-out", receiptOut,
+      ]);
+      assert.equal(res.status, 0, res.stderr);
+
+      const html = await readFile(htmlOut, "utf8");
+      const svg = await readFile(svgOut, "utf8");
+      const receipt = await readFile(receiptOut, "utf8");
+
+      assert.match(html, /奇异博士/);
+      assert.match(svg, /奇异博士/);
+      assert.match(receipt, /HERO\s+: 奇异博士/);
+      assert.match(html, /data:image\/svg\+xml;base64,/);
+      assert.match(svg, /data:image\/svg\+xml;base64,/);
+
+      // Must never leak raw repo, DTS key, user name, or local avatar filename
+      for (const secret of ["secret-repo-x", "SECRET-DTS-777", "Secret Engineer", "secret-local-avatar-name"]) {
+        assert.equal(html.includes(secret), false, `Hero safe HTML (${theme}) leaked: ${secret}`);
+        assert.equal(svg.includes(secret), false, `Hero safe SVG (${theme}) leaked: ${secret}`);
+      }
+    }
+
+    // 2. Render with custom JSON persona pack (Three Kingdoms sample)
+    const customSvgOut = join(workDir, "custom-pack.svg");
+    const customRes = await runNodeAsync(renderScript, [
+      "--recap", recapPath,
+      "--persona-pack", samplePackPath,
+      "--theme", "rpg",
+      "--svg-out", customSvgOut,
+    ]);
+    assert.equal(customRes.status, 0, customRes.stderr);
+    const customSvg = await readFile(customSvgOut, "utf8");
+    assert.match(customSvg, /诸葛亮/);
+
+    // 3. Reject invalid avatar extension, oversized avatar, and unknown character ID
+    const badExtPath = join(workDir, "not-an-image.txt");
+    await writeFile(badExtPath, "hello", "utf8");
+    const badExtRes = await runNodeAsync(renderScript, [
+      "--recap", recapPath,
+      "--cast", "marvel",
+      "--avatar", badExtPath,
+      "--svg-out", join(workDir, "bad1.svg"),
+    ]);
+    assert.notEqual(badExtRes.status, 0);
+    assert.match(badExtRes.stderr, /Unsupported avatar format/);
+
+    const hugeAvatarPath = join(workDir, "huge.png");
+    await writeFile(hugeAvatarPath, Buffer.alloc(600 * 1024, 1));
+    const hugeRes = await runNodeAsync(renderScript, [
+      "--recap", recapPath,
+      "--cast", "marvel",
+      "--avatar", hugeAvatarPath,
+      "--svg-out", join(workDir, "bad2.svg"),
+    ]);
+    assert.notEqual(hugeRes.status, 0);
+    assert.match(hugeRes.stderr, /too large/);
+
+    const unknownHeroRes = await runNodeAsync(renderScript, [
+      "--recap", recapPath,
+      "--cast", "marvel",
+      "--character", "thanos-nope",
+      "--svg-out", join(workDir, "bad3.svg"),
+    ]);
+    assert.notEqual(unknownHeroRes.status, 0);
+    assert.match(unknownHeroRes.stderr, /Unknown character ID/);
+  } finally {
     await rm(workDir, { recursive: true, force: true });
   }
 });

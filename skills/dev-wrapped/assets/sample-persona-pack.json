@@ -1,0 +1,49 @@
+{
+  "packId": "three-kingdoms-sample",
+  "characters": [
+    {
+      "id": "zhuge-liang",
+      "name": "诸葛亮",
+      "alias": "卧龙架构师",
+      "codename": "WOLONG",
+      "roleTitle": "运筹帷幄排雷手",
+      "rarity": "SSR",
+      "emblemId": "time-mandala",
+      "palette": {
+        "primary": "#14b8a6",
+        "secondary": "#fbbf24",
+        "surface": "#102026",
+        "glow": "rgba(20, 184, 166, 0.35)",
+        "accentText": "#99f6e4"
+      },
+      "quote": "羽扇纶巾之间，线上隐患已悄然化解于未发。",
+      "baseScore": 48,
+      "rules": [
+        { "metric": "highIssues", "op": ">=", "threshold": 1, "weight": 24, "reason": "运筹帷幄拆解高优隐患", "safeReason": "运筹帷幄拆解高优隐患" },
+        { "metric": "reviewsGiven", "op": ">=", "threshold": 5, "weight": 18, "reason": "高频评审替团队把控全局", "safeReason": "高频评审替团队把控全局" }
+      ]
+    },
+    {
+      "id": "zhao-yun",
+      "name": "赵云",
+      "alias": "常山赵子龙",
+      "codename": "ZILONG",
+      "roleTitle": "七进七出救火先锋",
+      "rarity": "SSR",
+      "emblemId": "storm-hammer",
+      "palette": {
+        "primary": "#38bdf8",
+        "secondary": "#e2e8f0",
+        "surface": "#101b2e",
+        "glow": "rgba(56, 189, 248, 0.35)",
+        "accentText": "#bae6fd"
+      },
+      "quote": "单骑冲进最棘手的模块深处，干净利落全须全尾把问题带回来。",
+      "baseScore": 48,
+      "rules": [
+        { "metric": "commits", "op": ">=", "threshold": 10, "weight": 20, "reason": "持续高频推进核心提交", "safeReason": "持续高频推进核心提交" },
+        { "metric": "reposCount", "op": ">=", "threshold": 2, "weight": 16, "reason": "跨仓驰援从不掉链子", "safeReason": "跨仓驰援从不掉链子" }
+      ]
+    }
+  ]
+}
