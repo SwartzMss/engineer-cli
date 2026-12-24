@@ -692,6 +692,7 @@ test("Leapmotor cast stays separate, embeds 12 local illustrations and strips id
     assert.equal(match.id,car.id);
     assert.ok(match.matchScore >= 0 && match.matchScore <= 100);
     const svg = await motorSvg(recap, car.id, {safe:true});
+    assert.ok(svg.includes(">" + car.body + "</text>"));
     assert.doesNotMatch(svg.replace(/base64,[^"]+/, ""),/PRIVATE_ID|undefined|NaN/);
     art.add(svg.match(/base64,([^"]+)/)[1]);
     assert.throws(()=>matchCharacter(recap,{cast:"all",forcedCharacterId:car.id}),/Unknown character/);

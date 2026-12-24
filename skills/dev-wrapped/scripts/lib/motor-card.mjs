@@ -45,17 +45,18 @@ export async function motorSvg(recap, id, { safe=false, sample=false }={}) {
   ${text(44,198,car.model,car.id==="lafa5"?84:105,accent,800)}
   ${text(752,160,car.role,37,ink,700,"end")}
   ${text(752,201,driver+"  /  "+car.paint,22,muted,500,"end")}
-  <image x="180" y="202" width="440" height="370" xlink:href="data:image/jpeg;base64,${art}"/>
-  <g fill="#ffcb57">
+  <image x="126" y="210" width="548" height="354" xlink:href="data:image/jpeg;base64,${art}"/>
+  <g transform="translate(-48 0)" fill="#ffcb57">
     <path d="M128 280Q132 314 159 317Q131 321 128 353Q124 320 97 317Q125 314 128 280Z"/>
-    <path d="M661 402Q664 426 685 430Q664 434 661 458Q658 434 637 430Q658 426 661 402Z"/>
+    <path transform="translate(124 0)" d="M661 402Q664 426 685 430Q664 434 661 458Q658 434 637 430Q658 426 661 402Z"/>
   </g>
-  <path fill="#ff96a7" d="M650 307C598 279 631 248 649 271C666 245 703 275 650 307Z"/>
-  <circle cx="169" cy="268" r="8" fill="${accent}" opacity=".5"/>
+  <path transform="translate(60 0)" fill="#ff96a7" d="M650 307C598 279 631 248 649 271C666 245 703 275 650 307Z"/>
+  <circle cx="120" cy="268" r="8" fill="${accent}" opacity=".5"/>
   <circle cx="700" cy="393" r="9" fill="${accent}" opacity=".45"/>
-  <circle cx="152" cy="457" r="11" fill="#ffc9bc"/>
+  <circle cx="99" cy="457" r="11" fill="#ffc9bc"/>
   <rect x="48" y="575" width="194" height="42" rx="21" fill="${accent}"/>
   ${text(145,603,plate,20,"#ffffff",700,"middle")}
+  ${text(400,604,car.body,24,accent,700,"middle")}
   ${text(752,604,"风格契合度   "+score+"%",23,accent,700,"end")}
   <path d="M384 638L400 619L416 638" fill="${accent}" fill-opacity=".09"/>
   <rect x="72" y="638" width="656" height="60" rx="30" fill="${accent}" fill-opacity=".09"/>
