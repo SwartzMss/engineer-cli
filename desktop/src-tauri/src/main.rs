@@ -2,6 +2,7 @@
 
 use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, AppHandle, Emitter, Manager, WindowEvent};
 
+mod chat;
 mod inbox;
 mod tasks;
 use tasks::{run_task, task_history, Tasks};
@@ -36,7 +37,10 @@ async fn show_status(app: AppHandle, inbox: Option<bool>) -> Result<(), String> 
 fn main() {
     tauri::Builder::default()
         .manage(Tasks::default())
+        .manage(chat::Chat::default())
         .invoke_handler(tauri::generate_handler![
+            chat::chat,
+            chat::stop_chat,
             show_status,
             run_task,
             inbox::monitor_ready,
@@ -97,6 +101,9 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "status" && matches!(event, WindowEvent::Destroyed) {
+                window.state::<chat::Chat>().cancel();
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "pet" {
                     return;
