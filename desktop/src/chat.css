@@ -5,16 +5,24 @@ main > header button { margin-left: auto; background: #173949; color: white; }
 .chat .primary { background: #146355; color: white; white-space: nowrap; }
 .chat section, .thread { margin: 12px 0; }
 .chat label { display: block; font-size: 13px; line-height: 1.6; }
-.chat input:not([type=checkbox]), .chat textarea {
+.chat textarea {
   display: block; box-sizing: border-box; width: 100%; padding: 10px;
   border-radius: 10px; border: 1px solid #bfd5d1; margin: 6px 0 12px; font: inherit;
 }
 .chat textarea { height: 74px; resize: vertical; }
-.thread { height: max(140px, calc(100vh - 320px)); overflow: auto; }
+.thread { height: max(140px, calc(100vh - 282px)); overflow: auto; }
 .thread article { white-space: pre-wrap; line-height: 1.65; background: white; border-radius: 14px;
   padding: 12px; margin: 8px 24px 8px 0; width: fit-content; max-width: 90%; box-sizing: border-box; }
 .thread article.user { background: #d3f6e9; margin: 8px 0 8px auto; }
 .thread small { display: block; color: #126456; }
 .chat .approval { background: #fff8e6; border: 1px solid #e4c783; padding: 14px; }
-.approval code { font-size: 13px; overflow-wrap: anywhere; }
-.chat:has(input[type=checkbox]:checked) .thread { height: max(140px, calc(100vh - 352px)); }
+.chat .agent { display: flex; align-items: center; gap: 8px; color: #536b76; font-weight: 600; font-size: 12px; }
+.agent select { font: inherit; font-size: 13px; color: #173949; background: white; border: 1px solid #bfd5d1; padding: 7px; border-radius: 10px; max-width: 48vw; }
+.chat :focus-visible { outline: 2px solid #187665; outline-offset: 2px; }
+.chat .welcome { margin: 6vh auto 0; max-width: 320px; text-align: center; padding: 10px 16px; }
+.welcome strong { font-size: 17px; }
+.welcome p { color: #536b76; line-height: 1.65; font-size: 13px; }
+.chat .welcome button { color: #146355; font-size: 13px; }
+.approval pre { font-size: 12px; white-space: pre-wrap; max-height: 110px; overflow: auto; }
+.chat:has(.approval) .thread { height: max(74px, calc(100vh - 525px)); }
+.chat p[role=alert] { color: #a23120; font-size: 13px; }
