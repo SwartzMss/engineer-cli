@@ -1,0 +1,21 @@
+main { padding: 20px; background: #f2f7f6; min-height: 100vh; box-sizing: border-box; overflow-wrap: anywhere; }
+header { display: flex; align-items: center; gap: 12px; }
+header img { width: 54px; }
+small, time, code { color: #536b76; font-size: 12px; font-weight: 400; }
+header small { font-weight: 700; letter-spacing: .12em; font-size: 11px; }
+h1 { font-size: 22px; margin: 0; }
+main button { color: inherit; text-align: left; background: white; }
+main button:disabled { cursor: wait; }
+main button:hover:enabled { background: #e0f5ee; color: #155f55; }
+section { padding: 14px 16px; border-radius: 16px; background: white; }
+[role=alert] { color: #a03927; }
+
+.inbox-empty { margin: 0; padding: 30vh 0 0; text-align: center; color: #536b76; }
+.inbox { background: #fff; border-radius: 14px; margin-top: 14px; }
+.controls { display: flex; align-items: center; justify-content: space-between; color: #087564; }
+.messages button { font-size: 12px; padding: 6px 9px; border-radius: 8px; background: #edf4f4; }
+.controls button:disabled { opacity: .55; cursor: default; }
+.messages p { font-size: 13px; line-height: 1.5; margin: 7px 0; }
+.controls ~ .feed article:first-child, .feed article + article { margin-top: 10px; border-top: 1px solid #deebe8; padding-top: 10px; }
+.feed button { float: right; }
+.feed b { color: #126456; }

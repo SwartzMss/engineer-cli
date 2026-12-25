@@ -25,7 +25,7 @@ export function Inbox() {
     setSaving(true);
     setError("");
     try {
-      if (task) await invoke("run_task", { task });
+      if (task) await invoke("show_status", { page: task === "skills" ? "skills" : "about" });
       else setBox(await invoke<Snapshot>("inbox_action", { action: "read" }));
     } catch (e) {
       setError(String(e));

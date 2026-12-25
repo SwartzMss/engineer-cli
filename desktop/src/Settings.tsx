@@ -7,6 +7,7 @@ import "./settings.css";
 const pages = [
   ["常规", "M4 7h4m4 0h8M4 17h8m4 0h4M8 4v6m8 4v6"],
   ["AI 对话", "M4 4h16v13H9l-5 4zM8 9h8m-8 4h4"],
+  ["技能管理", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
   ["消息通知", "M5 11a7 7 0 1 1 14 0v3l2 3H3l2-3zM10 20q2 2 4 0"],
   ["关于", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5"],
 ] as const;
@@ -26,19 +27,72 @@ function Switch({title, hint, value, onChange}: {title:string;hint?:string;value
     aria-checked={!!value} disabled={value === null} onClick={onChange} /></Row>;
 }
 
+type Skill = { name:string; status:string; path?:string };
+type Runtime = { version:string; nodeVersion:string; platform:string; architecture:string };
+type Updates = { mode:string; checked?:number; outcome?:string; latest?:string };
+const modes: Record<string,string> = { check:"仅检查", install:"自动安装", off:"已关闭" };
+const outcomes: Record<string,string> = {
+  checking:"检查中", available:"可更新", current:"已是最新", installed:"已安装", failed:"检查失败",
+};
+const statuses: Record<string,string> = { installed:"已安装", "not-installed":"未安装", conflict:"目录冲突" };
+
+function Info<T>({topic, children}: {
+  topic:"runtime"|"updates"|"skills"; children:(data:T)=>ReactNode;
+}) {
+  const [data,setData] = useState<T>();
+  const [error,setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    void invoke<T>("settings_info",{topic})
+      .then(value => { if (current) setData(value); })
+      .catch(e => { if (current) setError(String(e)); });
+    return () => { current = false; };
+  }, [topic]);
+  if (error) return <p role="alert">{error}</p>;
+  return data ? children(data) : <p role="status">读取中…</p>;
+}
+
+function Skills() {
+  return <Info<{skills:Skill[]}> topic="skills">{({skills}) => {
+    const installed = skills.filter(s=>s.status === "installed").length;
+    const conflicts = skills.filter(s=>s.status === "conflict").length;
+    return <>
+      <h2>TRAE 技能 · 已安装 {installed} / {skills.length}{conflicts > 0 && " · 目录冲突 " + conflicts}</h2>
+      {!skills.length ? <p>暂无技能</p> : <div className="panel">
+        {skills.map(skill => <Row key={skill.name} title={skill.name}
+          hint={skill.status === "conflict" ? skill.path : undefined}>
+          <span className="badge" data-status={skill.status}>{statuses[skill.status] ?? skill.status}</span>
+        </Row>)}
+      </div>}
+    </>;
+  }}</Info>;
+}
+
+function destination(name:string) {
+  switch (name) {
+    case "skills": return 2;
+    case "notifications": return 3;
+    case "about": return 4;
+    default: return 0;
+  }
+}
+
 export function Settings() {
-  const [page, setPage] = useState(location.hash === "#notifications" ? 2 : 0);
+  const [page, setPage] = useState(() => destination(location.hash.slice(1)));
   const [prefs, setPrefs] = useState<Preferences>();
   const [monitor, setMonitor] = useState<Monitor>();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [connection, setConnection] = useState<Connection>();
-  const [cli, setCli] = useState("");
+  const [revision, refresh] = useState(0);
   const [update, setUpdate] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const listener = getCurrentWindow().listen("notifications", () => setPage(2));
+    const listener = getCurrentWindow().listen<string>("settings-page", ({payload}) => {
+      setPage(destination(payload));
+      refresh(n=>n+1);
+    });
     return () => { void listener.then(stop => stop()); };
   }, []);
 
@@ -52,13 +106,12 @@ export function Settings() {
   }, []);
 
   useEffect(() => {
-    if (page === 3 && !cli) void invoke<string>("cli_version").then(setCli).catch(e=>setCli(String(e)));
     if (page !== 1) return;
     function refresh() { void invoke<Connection>("connection").then(setConnection).catch(e=>setError(String(e))); }
     refresh();
     const timer = window.setInterval(refresh, 2000);
     return () => window.clearInterval(timer);
-  }, [page,cli]);
+  }, [page]);
 
   async function perform(action:()=>Promise<void>) {
     if (saving) return;
@@ -96,8 +149,10 @@ export function Settings() {
           </svg>{name}</button>)}</div>
       {prefs && <small className="version">小跃 v{prefs.version}</small>}
     </aside>
-    <div className="options">
-      <div className="sectionTitle"><h1>{pages[page][0]}</h1><small role="status">{saving ? "处理中…" : "更改自动保存"}</small></div>
+    <div className="options" key={page}>
+      <div className="sectionTitle"><h1>{pages[page][0]}</h1>{page === 2 || page === 4
+        ? <button className="action" disabled={saving} onClick={()=>refresh(n=>n+1)}>刷新</button>
+        : <small role="status">{saving ? "处理中…" : "更改自动保存"}</small>}</div>
       {error && <p role="alert">{error}</p>}
       {prefs && monitor && <fieldset disabled={saving}>
         {page === 0 && <>
@@ -131,7 +186,8 @@ export function Settings() {
           </div>
           <p>小跃沿用所选 CLI 的登录状态、模型和工具权限。安装新的客户端后，请重启小跃。</p>
         </>}
-        {page === 2 && <>
+        {page === 2 && <Skills key={revision} />}
+        {page === 3 && <>
           <h2>消息中心</h2>
           <div className="panel">
             <Switch title="定时检查" hint="每 15 分钟检查技能冲突和本机更新记录" value={monitor.enabled} onChange={()=>notify("toggle")} />
@@ -139,15 +195,28 @@ export function Settings() {
           </div>
           <p>开启后立即检查一次。隐藏小跃不会暂停检查。</p>
         </>}
-        {page === 3 && <>
-          <h2>版本信息</h2>
+        {page === 4 && <div className="about" key={revision}>
+          <h2>本机环境</h2>
           <div className="panel">
             <Row title="小跃"><span>v{prefs.version}</span></Row>
-            <Row title="engineer-cli"><span>{cli || "读取中…"}</span></Row>
-            <Row title="CLI 更新" hint="仅检查，不自动安装"><button className="action" onClick={check}>检查更新</button></Row>
+            <Info<Runtime> topic="runtime">{info => <>
+              <Row title="engineer-cli"><span>v{info.version}</span></Row>
+              <Row title="Node.js"><span>{info.nodeVersion}</span></Row>
+              <Row title="操作系统"><span>{info.platform === "win32" ? "Windows" : info.platform} · {info.architecture}</span></Row>
+            </>}</Info>
           </div>
-          <p role="status">{update}</p>
-        </>}
+          <h2>CLI 自动更新</h2>
+          <div className="panel">
+            <Info<Updates> topic="updates">{info => <>
+              <Row title="更新策略"><span>{modes[info.mode] ?? info.mode}</span></Row>
+              <Row title="上次检查" hint={info.checked ? new Date(info.checked).toLocaleString("zh-CN") : undefined}>
+                <span>{info.outcome ? outcomes[info.outcome] ?? info.outcome : "暂无记录"}{info.latest && " · " + info.latest}</span>
+              </Row>
+            </>}</Info>
+            <Row title="手动检查" hint="仅检查，不自动安装"><button className="action" onClick={check}>检查更新</button></Row>
+          </div>
+          {update && <p role="status">{update}</p>}
+        </div>}
       </fieldset>}
     </div>
   </div>;

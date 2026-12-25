@@ -122,7 +122,7 @@ export function Chat() {
       {!pending && !rows.length && <div className="welcome">
         <strong>{available ? "想让我帮你做什么？" : agents.length ? "未找到 " + agent : "正在检测本机 CLI…"}</strong>
         <p>{available ? "使用 " + agent + " 的登录状态和默认模型。对话和工具按该 CLI 的配置运行。" :
-          "请安装并登录客户端，再重新打开任务中心。"}</p>
+          "请安装并登录客户端，再重新打开 AI 对话。"}</p>
         {available && <button onClick={() => { setDraft("请用 engineer-cli 查看本机有哪些内置技能，简要介绍各自用途。"); input.current?.focus(); }}>看看本机有哪些技能 ↗</button>}
       </div>}
       {rows.map((row, i) => <Message key={i} {...row} />)}

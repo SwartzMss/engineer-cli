@@ -35,3 +35,11 @@
 .settings select { max-width:48%; }
 .settings .badge { color:#146759; background:#e2f5ef; border-radius:20px; padding:5px 10px; font-size:12px; }
 @media (max-width:600px) { .settings aside { padding-inline:6px; } .settings .pages button { padding:0 8px; gap:7px; } .settings .panel { padding:0 12px; } }
+
+.settings { height:100vh; }
+.settings .options,.settings aside { overflow:auto; }
+.settings .option > div { min-width:0; overflow-wrap:anywhere; }
+.settings .badge { flex-shrink:0; }
+.settings .badge[data-status="not-installed"] { color:#526b75; background:#eef3f4; }
+.settings .badge[data-status="conflict"] { color:#934311; background:#fff0dc; }
+.settings .about .option { min-height:43px; padding:8px 0; }

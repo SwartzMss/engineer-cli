@@ -1,10 +1,5 @@
 use serde_json::{json, Value};
-use std::{
-    path::PathBuf,
-    sync::Mutex,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
-};
-use tauri::{AppHandle, Emitter, State};
+use std::{path::PathBuf, time::Duration};
 use tokio::{process::Command, time::timeout};
 
 fn cli_entry() -> Result<PathBuf, String> {
@@ -27,12 +22,11 @@ fn cli_entry() -> Result<PathBuf, String> {
         .ok_or_else(|| "未找到 CLI。请运行 npm install -g @swartzmss/engineer-cli，开发时可在仓库根目录运行 npm run build。".into())
 }
 
-pub(super) fn command(task: &str) -> Result<&'static [&'static str], String> {
+fn command(task: &str) -> Result<&'static [&'static str], String> {
     match task {
         "runtime" => Ok(&["system", "status"]),
         "skills" => Ok(&["skills", "list"]),
         "updates" => Ok(&["system", "auto-update", "status"]),
-        "themes" => Ok(&["ppt", "themes"]),
         _ => Err("未知任务".into()),
     }
 }
@@ -56,10 +50,9 @@ fn parse(task: &str, bytes: &[u8]) -> Result<Value, String> {
                 )
         }
         "updates" => strings(data, &["mode"]),
-        "skills" | "themes" => data[task].as_array().is_some_and(|items| {
-            let key = if task == "skills" { "status" } else { "id" };
-            items.iter().all(|item| strings(item, &["name", key]))
-        }),
+        "skills" => data["skills"]
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| strings(item, &["name", "status"]))),
         _ => false,
     };
     if !valid || reply["status"] != "success" {
@@ -117,12 +110,11 @@ async fn invoke_cli(args: &[&str]) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-pub async fn cli_version() -> Result<String, String> {
-    let data = query("runtime").await?;
-    Ok(format!(
-        "v{}",
-        data["version"].as_str().ok_or("缺少版本信息")?
-    ))
+pub async fn settings_info(window: tauri::WebviewWindow, topic: String) -> Result<Value, String> {
+    if window.label() != "settings" {
+        return Err("请打开设置窗口".into());
+    }
+    query(&topic).await
 }
 
 #[tauri::command]
@@ -143,79 +135,6 @@ pub async fn check_update(window: tauri::WebviewWindow) -> Result<Value, String>
     Ok(json!({"latest":data["latestVersion"],"available":data["updateAvailable"]}))
 }
 
-#[derive(Default)]
-pub struct Tasks(Mutex<Vec<Value>>);
-
-impl Tasks {
-    fn begin(&self, task: &str) -> Result<(), String> {
-        let mut log = self.0.lock().unwrap();
-        if log.first().is_some_and(|item| item["state"] == "running") {
-            return Err("已有任务正在执行".into());
-        }
-        let id = log
-            .first()
-            .and_then(|item| item["id"].as_u64())
-            .unwrap_or(0)
-            + 1;
-        let at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        log.insert(0, json!({"id":id,"task":task,"at":at,"state":"running"}));
-        log.truncate(20);
-        Ok(())
-    }
-
-    fn finish(&self, result: Result<Value, String>, elapsed: Duration) -> &'static str {
-        let mut log = self.0.lock().unwrap();
-        let item = &mut log[0];
-        let state = match result {
-            Ok(data) => {
-                item["data"] = data;
-                "success"
-            }
-            Err(error) => {
-                item["error"] = json!(error);
-                "error"
-            }
-        };
-        item["ms"] = json!(elapsed.as_millis());
-        item["state"] = json!(state);
-        state
-    }
-}
-
-#[tauri::command]
-pub fn task_history(tasks: State<'_, Tasks>) -> Vec<Value> {
-    tasks.0.lock().unwrap().clone()
-}
-
-#[tauri::command]
-pub async fn run_task(
-    window: tauri::WebviewWindow,
-    app: AppHandle,
-    tasks: State<'_, Tasks>,
-    task: String,
-) -> Result<(), String> {
-    command(&task)?;
-    tasks.begin(&task)?;
-    if window.label() == "inbox" {
-        if let Err(error) = super::show_status(app.clone(), "status".into()).await {
-            tasks.finish(Err(error.clone()), Duration::ZERO);
-            let _ = app.emit_to("status", "task-finished", ());
-            return Err(error);
-        }
-        let _ = app.emit_to("status", "task-started", ());
-    }
-    let _ = app.emit_to("pet", "pet-activity", "working");
-    let start = Instant::now();
-    let result = query(&task).await;
-    let state = tasks.finish(result, start.elapsed());
-    let _ = app.emit_to("pet", "pet-activity", state);
-    let _ = app.emit_to("status", "task-finished", ());
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,7 +142,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn reads_built_cli() {
-        for task in ["runtime", "skills", "updates", "themes"] {
+        for task in ["runtime", "skills", "updates"] {
             tauri::async_runtime::block_on(execute(task, command(task).unwrap())).unwrap();
         }
     }
@@ -231,7 +150,8 @@ mod tests {
     #[test]
     fn rejects_unknown_commands_and_invalid_data() {
         assert!(command("system update").is_err());
-        for task in ["runtime", "skills", "updates", "themes"] {
+        assert!(command("themes").is_err());
+        for task in ["runtime", "skills", "updates"] {
             for reply in [
                 "bad",
                 r#"{"status":"error"}"#,
@@ -240,19 +160,5 @@ mod tests {
                 assert!(parse(task, reply.as_bytes()).is_err());
             }
         }
-    }
-
-    #[test]
-    fn serializes_and_bounds_history() {
-        let tasks = Tasks::default();
-        for _ in 0..21 {
-            tasks.begin("runtime").unwrap();
-            assert!(tasks.begin("skills").is_err());
-            assert_eq!(tasks.finish(Err("failed".into()), Duration::ZERO), "error");
-        }
-        let log = tasks.0.lock().unwrap();
-        assert_eq!(log.len(), 20);
-        assert_eq!(log[0]["id"], 21);
-        assert_eq!(log[19]["id"], 2);
     }
 }

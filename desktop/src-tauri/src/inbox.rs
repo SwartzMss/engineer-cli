@@ -1,4 +1,4 @@
-use crate::tasks;
+use crate::cli;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -201,7 +201,7 @@ async fn watch(app: AppHandle) {
             if monitor.inner.lock().unwrap().generation != generation {
                 break;
             }
-            let result = tasks::query(task).await;
+            let result = cli::query(task).await;
             results.push((task, issue(task, &result)));
         }
         {

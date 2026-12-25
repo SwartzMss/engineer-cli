@@ -8,30 +8,19 @@ import "./style.css";
 import { Settings } from "./Settings";
 import { Chat } from "./Chat";
 import { Inbox } from "./Inbox";
-import { TaskCenter } from "./TaskCenter";
-
-const badges = { idle: "", sleep: "zᶻ", working: "↻", success: "✓", error: "!" };
-type Activity = keyof typeof badges;
+import "./panels.css";
 
 function Pet() {
   const [notice, setNotice] = useState("");
-  const [activity, setActivity] = useState<Activity>("idle");
+  const [sleeping, setSleeping] = useState(false);
   useEffect(() => {
     let timer: number;
-    let state: Activity = "idle";
-    function change(next: Activity) {
+    function wake() {
       window.clearTimeout(timer);
-      state = next;
-      setActivity(next);
-      if (next === "idle") timer = window.setTimeout(() => change("sleep"), 60_000);
-      else if (next !== "sleep") {
-        // run_task always reports success or error. A manual task may first wait for a background
-        // check to release the CLI, so "working" only falls back to idle as a safety net.
-        timer = window.setTimeout(() => change("idle"), next === "working" ? 60_000 : 3200);
-      }
+      setSleeping(false);
+      timer = window.setTimeout(() => setSleeping(true), 60_000);
     }
-    change("idle");
-    const unlisten = getCurrentWindow().listen<Activity>("pet-activity", ({ payload }) => change(payload));
+    wake();
     let dismiss: number;
     const messages = getCurrentWindow().listen<string>("notice", ({ payload }) => {
       window.clearTimeout(dismiss);
@@ -41,22 +30,18 @@ function Pet() {
     // The monitor only needs the bubble listener. A layout failure must not stop background checks.
     void Promise.all([messages, setupPet().catch(console.error)])
       .then(() => invoke("monitor_ready")).catch(console.error);
-    function wake() {
-      if (state === "idle" || state === "sleep") change("idle");
-    }
     document.documentElement.addEventListener("pointerenter", wake);
     return () => {
       window.clearTimeout(timer);
       document.documentElement.removeEventListener("pointerenter", wake);
       window.clearTimeout(dismiss);
       void messages.then(stop => stop());
-      void unlisten.then(stop => stop());
     };
   }, []);
   const start = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
   return (
-    <button className={"pet " + activity} title={notice || "小跃 · 点击打开 AI 对话，拖动可移动"}
+    <button className={sleeping ? "pet sleep" : "pet"} title={notice || "小跃 · 点击打开 AI 对话，拖动可移动"}
       onPointerDown={event => {
         if (event.button !== 0) return;
         dragged.current = false;
@@ -80,7 +65,7 @@ function Pet() {
       }}>
       <img src={new URL("./pet.svg", import.meta.url).href} draggable={false} alt="小跃" />
       {notice && <span className="notice" role="status">{notice}</span>}
-      {badges[activity] && <b aria-hidden="true">{badges[activity]}</b>}
+      {sleeping && <b aria-hidden="true">zᶻ</b>}
     </button>
   );
 }
@@ -91,11 +76,10 @@ function AssistantWindow() {
   if (label === "settings") return <Settings />;
 
   const pages = {
-    chat: { title: "AI 对话", content: <Chat />, next: "status" },
-    status: { title: "任务中心", content: <TaskCenter />, next: "inbox" },
+    chat: { title: "AI 对话", content: <Chat />, next: "inbox" },
     inbox: { title: "消息中心", content: <Inbox />, next: "notifications" },
   } as const;
-  if (label !== "chat" && label !== "status" && label !== "inbox") return null;
+  if (label !== "chat" && label !== "inbox") return null;
   const { title, content, next } = pages[label];
   return <main>
     <header>

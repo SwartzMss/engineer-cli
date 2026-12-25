@@ -7,15 +7,14 @@ use tauri::{
 };
 
 mod chat;
+mod cli;
 mod inbox;
 mod settings;
-mod tasks;
-use tasks::{run_task, task_history, Tasks};
 
 fn window_label(page: &str) -> Result<&str, String> {
     match page {
-        "notifications" => Ok("settings"),
-        "settings" | "status" | "chat" | "inbox" => Ok(page),
+        "notifications" | "skills" | "about" => Ok("settings"),
+        "settings" | "chat" | "inbox" => Ok(page),
         _ => Err("未知页面".into()),
     }
 }
@@ -24,9 +23,9 @@ fn window_label(page: &str) -> Result<&str, String> {
 async fn show_status(app: AppHandle, page: String) -> Result<(), String> {
     let label = window_label(&page)?;
     if let Some(window) = app.get_webview_window(label) {
-        if page == "notifications" {
+        if label != page {
             window
-                .emit_to(label, "notifications", ())
+                .emit_to(label, "settings-page", &page)
                 .map_err(|e| e.to_string())?;
         }
         return window
@@ -80,7 +79,6 @@ fn set_visible(app: &AppHandle, visible: bool) -> tauri::Result<()> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .manage(Tasks::default())
         .manage(chat::Chat::default())
         .invoke_handler(tauri::generate_handler![
             chat::agents,
@@ -92,14 +90,12 @@ fn main() {
             settings::configure,
             settings::pet_ready,
             settings::reset_position,
-            tasks::cli_version,
-            tasks::check_update,
+            cli::settings_info,
+            cli::check_update,
             show_status,
-            run_task,
             inbox::monitor_ready,
             inbox::inbox_state,
             inbox::inbox_action,
-            task_history
         ])
         .setup(|app| {
             inbox::start(app.handle())?;
@@ -107,7 +103,6 @@ fn main() {
             let toggle = MenuItem::with_id(app, "toggle", "显示小跃", true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
                 .text("chat", "AI 对话")
-                .text("status", "任务中心")
                 .text("inbox", "消息中心")
                 .separator()
                 .item(&toggle)
@@ -134,7 +129,7 @@ fn main() {
                     }
                 })
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    page @ ("chat" | "status" | "inbox" | "settings") => open(app, page),
+                    page @ ("chat" | "inbox" | "settings") => open(app, page),
                     "toggle" => {
                         if let Some(pet) = app.get_webview_window("pet") {
                             if let Err(e) = pet.is_visible().and_then(|v| set_visible(app, !v)) {
@@ -175,13 +170,17 @@ mod tests {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let windows = config["app"]["windows"].as_array().unwrap();
-        for page in ["chat", "status", "inbox", "settings"] {
+        for page in ["chat", "inbox", "settings"] {
             let label = window_label(page).unwrap();
             assert_eq!(label, page);
             let window = windows.iter().find(|w| w["label"] == label).unwrap();
             assert_eq!(window["create"], false);
         }
-        assert_eq!(window_label("notifications").unwrap(), "settings");
+        for page in ["notifications", "skills", "about"] {
+            assert_eq!(window_label(page).unwrap(), "settings");
+        }
+        assert!(window_label("status").is_err());
+        assert!(windows.iter().all(|w| w["label"] != "status"));
         assert!(window_label("pet").is_err());
     }
 }
