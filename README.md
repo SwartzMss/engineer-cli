@@ -50,6 +50,12 @@ engineer-cli --json system update            # 以 JSON 查看版本和变更记
 
 更新结果显示当前版本、npm 上的最新版本和变更记录链接。脚本和 Agent 可读取 JSON 里的 `data.currentVersion`、`data.latestVersion` 和 `data.changelogUrl`。
 
+### 本地调用频率限制
+
+默认每条业务命令在任意连续 60 秒内最多启动 10 次。同一系统用户下，终端和不同 Agent 进程共用计数，换参数或工作目录不会重置。超限立即返回 `RATE_LIMIT_EXCEEDED`，请按 `error.details.retryAfterSeconds` 等待后再试。
+
+可在 `~/.engineer-cli/rate-limit.json` 调整默认值、域共享上限和具体子命令上限。例如 `{"domains":{"ppt":20},"commands":{"ppt build":3}}` 表示整个 ppt 域每分钟合计最多 20 次，其中 ppt build 最多 3 次。其他子命令仍各限 10 次。详见[配置、豁免与验证示例](docs/rate-limit.md)。
+
 ### 自动更新与使用统计
 
 npm 全局安装默认在首次业务命令结束后查询新版，此后每隔 24 小时由下一次调用触发。源码链接不参与自动升级。默认只检查，开启自动安装后将安装更高的稳定版，下次运行使用新版本。状态中的 `outcome` 显示最近的检查结果。自动检查或安装可能延长本次进程的退出时间，失败不改变业务命令的退出码。

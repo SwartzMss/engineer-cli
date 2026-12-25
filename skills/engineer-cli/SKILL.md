@@ -81,6 +81,7 @@ JSON 模式使用统一结果结构。
 
 ## 执行约定
 
+- 收到 `RATE_LIMIT_EXCEEDED` 后，至少等待 `error.details.retryAfterSeconds` 秒再试。不能等待时告知用户剩余秒数，停止本轮重试。不要切换参数、并发重试或修改限流配置来绕过限制。
 - 执行前用命令的 `--help` 核对参数。
 - 安装更新或修改 Skill 前先查看 `preview`。只有用户明确授权后才使用 `--yes`，`--dry-run` 始终优先。
 - 安装 Skill 时按用户需要选择 TRAE 全局作用域，或使用 `--scope project --workspace <path>` 指定项目。
