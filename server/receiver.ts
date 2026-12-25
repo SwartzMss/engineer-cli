@@ -181,7 +181,6 @@ export function receiver(
           service: "engineer-cli",
           status: "ok",
           submit: "POST /v1/usage",
-          feedback: "POST /v1/feedback",
         }),
       );
     }

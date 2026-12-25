@@ -231,12 +231,13 @@ async function resolveEndpoint(
   required = false,
 ): Promise<string | null> {
   const envEndpoint =
-    process.env.ENGINEER_CLI_FEEDBACK_ENDPOINT ||
-    process.env.ENGINEER_CLI_TELEMETRY_ENDPOINT;
+    process.env.ENGINEER_CLI_FEEDBACK_ENDPOINT?.trim() ||
+    process.env.ENGINEER_CLI_TELEMETRY_ENDPOINT?.trim() ||
+    undefined;
   const savedTelemetry = await configuredEndpoint();
   const candidate = explicit ?? envEndpoint ?? savedTelemetry;
 
-  if (!candidate) {
+  if (explicit === undefined && !candidate) {
     if (required) {
       throw new CliError(
         "FEEDBACK_ENDPOINT_INVALID",
@@ -252,7 +253,7 @@ async function resolveEndpoint(
 
   try {
     const trusted = envEndpoint ?? savedTelemetry;
-    return feedbackUrl(candidate, trusted);
+    return feedbackUrl(candidate ?? "", trusted);
   } catch {
     throw new CliError(
       "FEEDBACK_ENDPOINT_INVALID",
