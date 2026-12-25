@@ -124,34 +124,20 @@ struct Session {
     next: u64,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
-    _child: Child,
+    child: Child,
     #[cfg(windows)]
     _job: std::os::windows::io::OwnedHandle,
 }
 
 #[derive(Default)]
 struct Slot {
-    active: String,
     idle: Option<Session>,
     cancel: Option<(Arc<()>, oneshot::Sender<()>)>,
     approval: Option<(u32, oneshot::Sender<bool>)>,
 }
 #[derive(Default)]
 pub struct Chat(Mutex<Slot>);
-#[tauri::command]
-pub fn connection(state: State<'_, Chat>) -> Value {
-    let mut slot = state.0.lock().unwrap();
-    if slot.cancel.is_some() {
-        return json!({"status":"busy","agent":slot.active});
-    }
-    if let Some(session) = slot.idle.as_mut() {
-        if matches!(session._child.try_wait(), Ok(None)) {
-            return json!({"status":"connected","agent":session.agent});
-        }
-        slot.idle = None;
-    }
-    json!({"status":"idle"})
-}
+
 impl Chat {
     pub fn cancel(&self) {
         *self.0.lock().unwrap() = Slot::default();
@@ -330,7 +316,7 @@ impl Session {
             output: BufReader::new(child.stdout.take().ok_or(DISCONNECTED)?),
             #[cfg(windows)]
             _job: job(&child)?,
-            _child: child,
+            child,
         };
         let init=session.rpc("initialize",json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"engineer-assistant","version":env!("CARGO_PKG_VERSION")}}),turn).await?;
         if init["protocolVersion"] != 1 {
@@ -457,9 +443,17 @@ pub async fn chat(
         if slot.cancel.is_some() {
             return Err("已有对话在生成".into());
         }
-        slot.active = agent.clone();
         slot.cancel = Some((token.clone(), tx));
-        slot.idle.take().filter(|s| s.agent == agent)
+        if slot
+            .idle
+            .as_mut()
+            .is_some_and(|s| s.agent == agent && matches!(s.child.try_wait(), Ok(None)))
+        {
+            slot.idle.take()
+        } else {
+            slot.idle = None;
+            None
+        }
     };
     let emit = |v| events.send(v).map_err(|_| "窗口已关闭".to_owned());
     let budget = Budget::new(TURN_LIMIT);

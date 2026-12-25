@@ -17,7 +17,6 @@ type Preferences = {
 };
 type Agent = {name:string; available:boolean};
 type Monitor = {quiet:boolean; enabled:boolean};
-type Connection = {agent?:string; status:"idle"|"connected"|"busy"};
 
 function Row({title, hint, children}: {title:string; hint?:string; children:ReactNode}) {
   return <div className="option"><div><strong>{title}</strong>{hint && <small>{hint}</small>}</div>{children}</div>;
@@ -82,7 +81,6 @@ export function Settings() {
   const [prefs, setPrefs] = useState<Preferences>();
   const [monitor, setMonitor] = useState<Monitor>();
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [connection, setConnection] = useState<Connection>();
   const [revision, refresh] = useState(0);
   const [update, setUpdate] = useState("");
   const [saving, setSaving] = useState(false);
@@ -104,14 +102,6 @@ export function Settings() {
         setAgents(list);
       }).catch(e => setError(String(e)));
   }, []);
-
-  useEffect(() => {
-    if (page !== 1) return;
-    function refresh() { void invoke<Connection>("connection").then(setConnection).catch(e=>setError(String(e))); }
-    refresh();
-    const timer = window.setInterval(refresh, 2000);
-    return () => window.clearInterval(timer);
-  }, [page]);
 
   async function perform(action:()=>Promise<void>) {
     if (saving) return;
@@ -179,9 +169,6 @@ export function Settings() {
               <select aria-label="默认 CLI" value={prefs.agent} onChange={e=>change("agent",e.target.value)}>
                 {agents.map(a=><option key={a.name} disabled={!a.available} value={a.name}>{a.name}{!a.available && " · 未检测到"}</option>)}
               </select>
-            </Row>
-            <Row title="ACP 连接" hint={connection?.agent || "发送消息时建立连接"}>
-              <span className="badge">{connection ? {idle:"未连接",connected:"已连接",busy:"对话中"}[connection.status] : "检测中"}</span>
             </Row>
           </div>
           <p>小跃沿用所选 CLI 的登录状态、模型和工具权限。安装新的客户端后，请重启小跃。</p>

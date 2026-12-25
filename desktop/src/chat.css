@@ -1,28 +1,86 @@
-main > header button, .chat button { padding: 8px 12px; border-radius: 10px; font-weight: 600; }
-main > header button { margin-left: auto; background: #173949; color: white; }
-.chat .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
-.chat button:disabled { opacity: .5; cursor: default; }
-.chat .primary { background: #146355; color: white; white-space: nowrap; }
-.chat section, .thread { margin: 12px 0; }
-.chat label { display: block; font-size: 13px; line-height: 1.6; }
-.chat textarea {
-  display: block; box-sizing: border-box; width: 100%; padding: 10px;
-  border-radius: 10px; border: 1px solid #bfd5d1; margin: 6px 0 12px; font: inherit;
+main:not(.chat) > header button {
+  margin-left:auto; background:#173949; color:white; padding:8px 12px; border-radius:10px; font-weight:600;
 }
-.chat textarea { height: 74px; resize: vertical; }
-.thread { height: max(140px, calc(100vh - 282px)); overflow: auto; }
-.thread article { white-space: pre-wrap; line-height: 1.65; background: white; border-radius: 14px;
-  padding: 12px; margin: 8px 24px 8px 0; width: fit-content; max-width: 90%; box-sizing: border-box; }
-.thread article.user { background: #d3f6e9; margin: 8px 0 8px auto; }
-.thread small { display: block; color: #126456; }
-.chat .approval { background: #fff8e6; border: 1px solid #e4c783; padding: 14px; }
-.chat .agent { display: flex; align-items: center; gap: 8px; color: #536b76; font-weight: 600; font-size: 12px; }
-.agent select { font: inherit; font-size: 13px; color: #173949; background: white; border: 1px solid #bfd5d1; padding: 7px; border-radius: 10px; max-width: 48vw; }
-.chat :focus-visible { outline: 2px solid #187665; outline-offset: 2px; }
-.chat .welcome { margin: 6vh auto 0; max-width: 320px; text-align: center; padding: 10px 16px; }
-.welcome strong { font-size: 17px; }
-.welcome p { color: #536b76; line-height: 1.65; font-size: 13px; }
-.chat .welcome button { color: #146355; font-size: 13px; }
-.approval pre { font-size: 12px; white-space: pre-wrap; max-height: 110px; overflow: auto; }
-.chat:has(.approval) .thread { height: max(74px, calc(100vh - 525px)); }
-.chat p[role=alert] { color: #a23120; font-size: 13px; }
+main.chat {
+  --teal:#087765;
+  display:flex; flex-direction:column; height:100vh; padding:0; overflow:hidden;
+  background:linear-gradient(180deg,#fff 0%,#f5faf9 100%); color:#183644;
+}
+.chat * { box-sizing:border-box; }
+.chat button,.toolbar label,.bar,.suggestions {
+  display:flex; align-items:center; gap:7px;
+}
+.chat button {
+  justify-content:center; padding:8px 12px; background:transparent;
+  border-radius:10px; font-size:13px; white-space:nowrap;
+}
+.chat button:disabled { cursor:default; opacity:.55; }
+.chat :focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
+.chat .toolbar {
+  flex:none; padding:11px 16px; gap:6px;
+  border-bottom:1px solid #e8efee; background:white;
+}
+.toolbar label { margin-right:auto; min-width:0; color:var(--teal); }
+.toolbar select {
+  appearance:none; field-sizing:content; min-width:80px; max-width:43vw;
+  border:0; padding:7px 22px 7px 2px; font:600 14px "Segoe UI",sans-serif;
+  color:#193d47; cursor:pointer; text-overflow:ellipsis;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M3 5l4 4 4-4' fill='none' stroke='%23556f77' stroke-width='1.5'/%3E%3C/svg%3E") right 3px center no-repeat;
+}
+.toolbar button { color:#49636d; padding:8px; }
+.toolbar button:last-child { color:#086859; background:#e6f5f0; font-weight:600; padding-inline:12px; }
+.thread { flex:1; min-height:0; overflow:auto; padding:16px 20px; scrollbar-width:thin; }
+.welcome {
+  min-height:100%; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; text-align:center; padding:8px 0;
+}
+.welcome img {
+  width:clamp(56px,14vh,84px); height:auto; margin-bottom:16px;
+  filter:drop-shadow(0 7px 9px #127c6c1c);
+}
+.welcome h1 { font-size:22px; line-height:1.4; letter-spacing:.02em; }
+.welcome p { color:#647b84; margin:7px 0 0; line-height:1.6; }
+.suggestions { margin-top:23px; gap:10px; }
+.suggestions button { border:1px solid #dce8e6; border-radius:20px; background:white; }
+.suggestions svg { width:16px; color:var(--teal); }
+.thread article { white-space:pre-wrap; line-height:1.75; margin:12px 0 18px; }
+.thread article.user {
+  width:fit-content; max-width:86%; margin-left:auto; padding:9px 14px;
+  background:#daf3ea; color:#124e44; border-radius:16px 16px 4px 16px;
+}
+.thread small { display:block; color:var(--teal); }
+.chat .composer {
+  flex:none; margin:0 16px 16px; padding:12px 12px 10px 15px;
+  background:white; border:1px solid #d4e2e0; border-radius:18px;
+  box-shadow:0 4px 16px #1539330a;
+}
+.composer:focus-within { border-color:#63b5a3; box-shadow:0 0 0 3px #15977b10; }
+.chat textarea {
+  display:block; width:100%; height:50px; padding:0; border:0; resize:none;
+  font:inherit; color:inherit; background:none; line-height:1.6;
+}
+.chat textarea:focus-visible { outline:none; }
+.chat textarea::placeholder,.composer small { color:#71858c; }
+.chat .bar { justify-content:space-between; }
+.composer small { font-size:11px; }
+.chat .primary { color:white; background:var(--teal); }
+.chat .primary:hover:enabled { color:white; background:#065e50; }
+.composer .primary { width:34px; height:34px; padding:0; border-radius:50%; }
+.composer .primary:disabled { opacity:1; background:#dbeae7; color:#587f79; }
+.composer .stop { background:#edf3f2; }
+.chat .approval {
+  flex:none; margin:0 16px 10px; padding:12px; color:#59441a;
+  background:#fff9eb; border:1px solid #e4c783; max-height:48vh; overflow:auto;
+}
+.approval p { margin:5px 0; }
+.approval pre { white-space:pre-wrap; font-size:12px; max-height:16vh; overflow:auto; }
+.approval .bar { position:sticky; bottom:0; background:#fff9eb; }
+.chat p[role=alert] { color:#a23120; font-size:13px; }
+@media(max-height:480px) {
+  .thread { padding-block:6px; }
+  .welcome img { width:48px; margin-bottom:6px; }
+  .welcome h1 { font-size:19px; }
+  .suggestions { margin-top:10px; }
+  .chat textarea { height:36px; }
+  .chat .composer { margin-bottom:10px; }
+}

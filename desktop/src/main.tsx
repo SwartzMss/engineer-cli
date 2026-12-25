@@ -4,11 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setupPet } from "./petWindow";
 import "./style.css";
+import "./panels.css";
 
 import { Settings } from "./Settings";
 import { Chat } from "./Chat";
 import { Inbox } from "./Inbox";
-import "./panels.css";
 
 function Pet() {
   const [notice, setNotice] = useState("");
@@ -75,21 +75,17 @@ function AssistantWindow() {
   if (label === "pet") return <Pet />;
   if (label === "settings") return <Settings />;
 
-  const pages = {
-    chat: { title: "AI 对话", content: <Chat />, next: "inbox" },
-    inbox: { title: "消息中心", content: <Inbox />, next: "notifications" },
-  } as const;
-  if (label !== "chat" && label !== "inbox") return null;
-  const { title, content, next } = pages[label];
+  if (label === "chat") return <Chat />;
+  if (label !== "inbox") return null;
   return <main>
     <header>
       <img src={new URL("./pet.svg", import.meta.url).href} alt="" />
-      <div><small>ENGINEER CLI</small><h1>{title}</h1></div>
-      <button onClick={() => void invoke("show_status", {page: next})}>
-        {next === "notifications" ? "通知设置" : pages[next].title}
+      <div><small>ENGINEER CLI</small><h1>消息中心</h1></div>
+      <button onClick={() => void invoke("show_status", {page: "notifications"})}>
+        通知设置
       </button>
     </header>
-    {content}
+    <Inbox />
   </main>;
 }
 

@@ -85,7 +85,6 @@ fn main() {
             chat::decide,
             chat::chat,
             chat::stop_chat,
-            chat::connection,
             settings::preferences,
             settings::configure,
             settings::pet_ready,
