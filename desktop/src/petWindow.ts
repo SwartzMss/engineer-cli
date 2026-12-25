@@ -1,6 +1,7 @@
 import { availableMonitors, getCurrentWindow, LogicalSize, PhysicalPosition } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { placement } from "./placement";
+import type { CharacterId } from "./characters";
+import { placement, petSide, type PetSize } from "./placement";
 
 const key = "pet.layout.v1";
 type Point = { x: number; y: number };
@@ -15,7 +16,8 @@ export function load(): Layout {
   }
 }
 
-export async function setupPet() {
+type Appearance = {character:CharacterId; size:PetSize; compact:boolean|null};
+export async function setupPet(showCharacter:(id:CharacterId)=>void) {
   const pet = getCurrentWindow();
   let { compact, point } = load();
 
@@ -29,31 +31,37 @@ export async function setupPet() {
     }
   }
 
-  async function apply(next: boolean) {
-    const side = next ? 52 : 108;
+  let lastSide = 0;
+  async function apply(prefs:Appearance) {
+    showCharacter(prefs.character);
+    const next = prefs.compact ?? compact;
+    const side = petSide(prefs.size, next);
+    if (side === lastSide) return;
     const target = point && placement(point, await availableMonitors(), side);
     await pet.setSize(new LogicalSize(side, side));
     if (target) await pet.setPosition(new PhysicalPosition(target.x, target.y));
     else await pet.center();
     compact = next;
+    lastSide = side;
     const { x, y } = await pet.outerPosition();
     point = { x, y };
     save();
   }
 
   try {
-    const prefs = await invoke<{compact:boolean|null}>("preferences");
-    await apply(prefs.compact ?? compact);
+    let pending = Promise.resolve();
+    const queue = (prefs:Appearance) => {
+      pending = pending.then(() => apply(prefs)).catch(console.error);
+      return pending;
+    };
+    await pet.listen<Appearance>("pet-appearance", ({payload}) => queue(payload));
+    await queue(await invoke<Appearance>("preferences"));
     await pet.onMoved(({ payload: { x, y } }) => {
       point = { x, y };
       window.clearTimeout(timer);
       timer = window.setTimeout(save, 180);
     });
     window.addEventListener("pagehide", save);
-    let pending = Promise.resolve();
-    await pet.listen<boolean>("pet-mode", ({ payload }) => {
-      pending = pending.then(() => apply(payload)).catch(console.error);
-    });
   } finally {
     await invoke("pet_ready");
   }

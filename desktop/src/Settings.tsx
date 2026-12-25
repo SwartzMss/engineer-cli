@@ -2,18 +2,22 @@ import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { load } from "./petWindow";
+import { Character, characters, ids, type CharacterId } from "./characters";
+import { petSide, type PetSize } from "./placement";
 import "./settings.css";
 
-const pages = [
-  ["常规", "M4 7h4m4 0h8M4 17h8m4 0h4M8 4v6m8 4v6"],
-  ["AI 对话", "M4 4h16v13H9l-5 4zM8 9h8m-8 4h4"],
-  ["技能管理", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
-  ["消息通知", "M5 11a7 7 0 1 1 14 0v3l2 3H3l2-3zM10 20q2 2 4 0"],
-  ["关于", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5"],
-] as const;
+const pages = {
+  general: ["常规", "M4 7h4m4 0h8M4 17h8m4 0h4M8 4v6m8 4v6"],
+  wardrobe: ["角色装扮", "M8 4l-6 4 3 5 3-2v10h8V11l3 2 3-5-6-4a4 4 0 0 1-8 0Z"],
+  ai: ["AI 对话", "M4 4h16v13H9l-5 4zM8 9h8m-8 4h4"],
+  skills: ["技能管理", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
+  notifications: ["消息通知", "M5 11a7 7 0 1 1 14 0v3l2 3H3l2-3zM10 20q2 2 4 0"],
+  about: ["关于", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5"],
+} as const;
+type Page = keyof typeof pages;
 type Preferences = {
   version: string; autostart: boolean | null;
-  compact: boolean | null; top: boolean; agent: string;
+  character: CharacterId; size: PetSize; compact: boolean | null; top: boolean; agent: string;
 };
 type Agent = {name:string; available:boolean};
 type Monitor = {quiet:boolean; enabled:boolean};
@@ -67,13 +71,8 @@ function Skills() {
   }}</Info>;
 }
 
-function destination(name:string) {
-  switch (name) {
-    case "skills": return 2;
-    case "notifications": return 3;
-    case "about": return 4;
-    default: return 0;
-  }
+function destination(name:string):Page {
+  return Object.hasOwn(pages, name) ? name as Page : "general";
 }
 
 export function Settings() {
@@ -132,29 +131,26 @@ export function Settings() {
   return <div className="settings">
     <aside>
       <div className="brand"><img src={new URL("./pet.svg", import.meta.url).href} alt=""/>小跃</div>
-      <div className="pages" aria-label="设置分类">{pages.map(([name,path],index)=>
-        <button key={name} aria-current={page === index ? "page" : undefined}
-          onClick={()=>setPage(index)}><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
-            <path d={path} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>{name}</button>)}</div>
+      <div className="pages" aria-label="设置分类">{(Object.keys(pages) as Page[]).map(key=>
+        <button key={key} aria-current={page === key ? "page" : undefined}
+          onClick={()=>setPage(key)}><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+            <path d={pages[key][1]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>{pages[key][0]}</button>)}</div>
       {prefs && <small className="version">小跃 v{prefs.version}</small>}
     </aside>
     <div className="options" key={page}>
-      <div className="sectionTitle"><h1>{pages[page][0]}</h1>{page === 2 || page === 4
+      <div className="sectionTitle"><h1>{pages[page][0]}</h1>{page === "skills" || page === "about"
         ? <button className="action" disabled={saving} onClick={()=>refresh(n=>n+1)}>刷新</button>
         : <small role="status">{saving ? "处理中…" : "更改自动保存"}</small>}</div>
       {error && <p role="alert">{error}</p>}
       {prefs && monitor && <fieldset disabled={saving}>
-        {page === 0 && <>
+        {page === "general" && <>
           <h2>启动</h2>
           <div className="panel">
             <Switch title="开机自启动" hint={prefs.autostart === null ? "无法读取系统启动项" : "登录 Windows 后运行小跃"} value={prefs.autostart} onChange={()=>change("autostart",!prefs.autostart)} />
           </div>
-          <h2>外观</h2>
+          <h2>窗口</h2>
           <div className="panel">
-            <Row title="显示模式"><div className="modes" role="group" aria-label="显示模式">
-              {["桌宠","悬浮球"].map((label,i)=><button key={label} aria-pressed={!!prefs.compact === !!i} onClick={()=>change("compact",!!i)}>{label}</button>)}
-            </div></Row>
             <Switch title="窗口置顶" value={prefs.top} onChange={()=>change("top",!prefs.top)} />
           </div>
           <h2>位置</h2>
@@ -162,7 +158,27 @@ export function Settings() {
             <Row title="重置位置"><button className="action" onClick={()=>void perform(()=>invoke("reset_position"))}>移回屏幕中央</button></Row>
           </div>
         </>}
-        {page === 1 && <>
+        {page === "wardrobe" && <>
+          <div className="wardrobe" role="group" aria-label="选择角色">
+            {ids.map(id => <button key={id} className={"costume " + id}
+              aria-pressed={prefs.character === id} onClick={()=>change("character",id)}>
+              <Character id={id} />
+              <span>{characters[id].name}</span>
+            </button>)}
+          </div>
+          <div className="panel">
+            <Row title="显示模式"><div className="modes" role="group" aria-label="显示模式">
+              {["桌宠","悬浮球"].map((label,i)=><button key={label} aria-pressed={!!prefs.compact === !!i} onClick={()=>change("compact",!!i)}>{label}</button>)}
+            </div></Row>
+            <Row title="角色大小" hint={petSide(prefs.size,!!prefs.compact)+" 像素"}>
+              <div className="modes" role="group" aria-label="角色大小">
+                {(["small","medium","large"] as const).map((size,i)=><button key={size}
+                  aria-pressed={prefs.size === size} onClick={()=>change("size",size)}>{["小","中","大"][i]}</button>)}
+              </div>
+            </Row>
+          </div>
+        </>}
+        {page === "ai" && <>
           <h2>本机客户端</h2>
           <div className="panel">
             <Row title="默认 CLI" hint="新对话生效，不打断当前会话">
@@ -173,8 +189,8 @@ export function Settings() {
           </div>
           <p>小跃沿用所选 CLI 的登录状态、模型和工具权限。安装新的客户端后，请重启小跃。</p>
         </>}
-        {page === 2 && <Skills key={revision} />}
-        {page === 3 && <>
+        {page === "skills" && <Skills key={revision} />}
+        {page === "notifications" && <>
           <h2>消息中心</h2>
           <div className="panel">
             <Switch title="定时检查" hint="每 15 分钟检查技能冲突和本机更新记录" value={monitor.enabled} onChange={()=>notify("toggle")} />
@@ -182,7 +198,7 @@ export function Settings() {
           </div>
           <p>开启后立即检查一次。隐藏小跃不会暂停检查。</p>
         </>}
-        {page === 4 && <div className="about" key={revision}>
+        {page === "about" && <div className="about" key={revision}>
           <h2>本机环境</h2>
           <div className="panel">
             <Row title="小跃"><span>v{prefs.version}</span></Row>

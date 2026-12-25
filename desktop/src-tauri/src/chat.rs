@@ -9,7 +9,7 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{ipc::Channel, State, WebviewWindow};
+use tauri::{ipc::Channel, Emitter, State, WebviewWindow};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
@@ -154,6 +154,7 @@ fn check(window: &WebviewWindow) -> Result<(), String> {
 pub fn stop_chat(window: WebviewWindow, state: State<'_, Chat>) -> Result<(), String> {
     check(&window)?;
     state.cancel();
+    let _ = window.emit_to("pet", "thinking", false);
     Ok(())
 }
 #[tauri::command]
@@ -455,6 +456,7 @@ pub async fn chat(
             None
         }
     };
+    let _ = window.emit_to("pet", "thinking", true);
     let emit = |v| events.send(v).map_err(|_| "窗口已关闭".to_owned());
     let budget = Budget::new(TURN_LIMIT);
     let mut turn = Turn {
@@ -494,6 +496,7 @@ pub async fn chat(
         .as_ref()
         .is_some_and(|c| Arc::ptr_eq(&c.0, &token))
     {
+        let _ = window.emit_to("pet", "thinking", false);
         slot.cancel = None;
         slot.approval = None;
         if result.is_ok() {

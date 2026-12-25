@@ -181,6 +181,7 @@ fn main() {
         .on_window_event(|window, event| {
             if window.label() == "chat" && matches!(event, WindowEvent::Destroyed) {
                 window.state::<chat::Chat>().cancel();
+                let _ = window.emit_to("pet", "thinking", false);
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "pet" {

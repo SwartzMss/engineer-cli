@@ -1,32 +1,24 @@
 :root { font: 14px "Segoe UI", "Microsoft YaHei", sans-serif; color: #152e40; }
 button { border: 0; padding: 0; font: inherit; cursor: pointer; }
-.pet { width: 100vw; height: 100vh; display: grid; place-items: center; background: transparent; cursor: grab; touch-action: none; }
+.pet { width: 100vmin; height: 100vmin; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); margin:auto; display: grid; place-items: center; background: transparent; cursor: grab; touch-action: none; }
 .pet:active { cursor: grabbing; }
-.pet img { width: 92vw; pointer-events: none; user-select: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .pet img { animation: float 4s ease-in-out infinite; }
-  .pet:hover img { animation: none; transform: rotate(-7deg); }
-}
-@keyframes float { 50% { transform: translateY(-3px); } }
 .pet { position: relative; overflow: hidden; }
 .pet b {
   position: absolute; top: 7%; right: 4%; display: grid; place-items: center;
-  width: 25vw; height: 25vw; border: 2px solid white; border-radius: 50%;
-  background: #173949; color: white; font: 700 17vw/1 "Segoe UI", sans-serif;
+  width: 25vmin; height: 25vmin; border: 2px solid white; border-radius: 50%;
+  background: #173949; color: white; font: 700 17vmin/1 "Segoe UI", sans-serif;
 }
-.sleep img { opacity: .72; transform: translateY(5%) rotate(-8deg); }
-@media (max-width: 72px) {
+
+@media (max-width: 72px), (max-height: 72px) {
   .pet { border-radius: 50%; background: radial-gradient(circle at 40% 20%, #347079, #112438); }
-  .pet img { width: 74vw; }
-  .pet b { width: 30vw; height: 30vw; border-width: 1px; font-size: 21vw; }
+  .pet .character { width: 74vmin; }
+  .pet b { width: 30vmin; height: 30vmin; border-width: 1px; font-size: 21vmin; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .pet.sleep img { animation: none; }
-}
+.pet .dots { font-size:13vmin; }
 
 .notice { position: absolute; bottom: 2px; padding: 5px 7px; background: #173949; color: white;
   font: 600 12px "Microsoft YaHei", sans-serif; border-radius: 12px; border: 1px solid #92ffe3; }
-@media (max-width: 72px) {
+@media (max-width: 72px), (max-height: 72px) {
   .notice { font-size: 0; padding: 3px 6px; }
   .notice::after { content: "消息"; font-size: 10px; }
 }

@@ -6,6 +6,7 @@ import { setupPet } from "./petWindow";
 import "./style.css";
 import "./panels.css";
 
+import { Character, characters, type CharacterId } from "./characters";
 import { Settings } from "./Settings";
 import { Chat } from "./Chat";
 import { Inbox } from "./Inbox";
@@ -22,6 +23,9 @@ document.addEventListener("contextmenu", event => {
 
 function Pet() {
   const [notice, setNotice] = useState("");
+  const [character,setCharacter] = useState<CharacterId>("robot");
+  const [thinking,setThinking] = useState(false);
+  const [dragging,setDragging] = useState(false);
   const [sleeping, setSleeping] = useState(false);
   useEffect(() => {
     let timer: number;
@@ -31,6 +35,10 @@ function Pet() {
       timer = window.setTimeout(() => setSleeping(true), 60_000);
     }
     wake();
+    const activity = getCurrentWindow().listen<boolean>("thinking", ({payload}) => {
+      setThinking(payload);
+      wake();
+    });
     let dismiss: number;
     const messages = getCurrentWindow().listen<string>("notice", ({ payload }) => {
       window.clearTimeout(dismiss);
@@ -38,20 +46,22 @@ function Pet() {
       if (payload) dismiss = window.setTimeout(() => setNotice(""), 8000);
     });
     // The monitor only needs the bubble listener. A layout failure must not stop background checks.
-    void Promise.all([messages, setupPet().catch(console.error)])
+    void Promise.all([messages, setupPet(id => { setCharacter(id); wake(); }).catch(console.error)])
       .then(() => invoke("monitor_ready")).catch(console.error);
     document.documentElement.addEventListener("pointerenter", wake);
     return () => {
       window.clearTimeout(timer);
       document.documentElement.removeEventListener("pointerenter", wake);
       window.clearTimeout(dismiss);
+      void activity.then(stop => stop());
       void messages.then(stop => stop());
     };
   }, []);
   const start = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
+  const state = dragging ? "dragging" : thinking ? "thinking" : sleeping ? "sleep" : "idle";
   return (
-    <button className={sleeping ? "pet sleep" : "pet"} title={notice || "小跃 · 点击打开 AI 对话，拖动可移动"}
+    <button className={"pet " + state} aria-label={characters[character].name} title={notice || characters[character].name + " · 点击打开 AI 对话，拖动可移动"}
       onPointerDown={event => {
         if (event.button !== 0) return;
         dragged.current = false;
@@ -64,7 +74,8 @@ function Pet() {
         if (Math.hypot(event.screenX - point.x, event.screenY - point.y) < 5) return;
         start.current = null;
         dragged.current = true;
-        void getCurrentWindow().startDragging();
+        setDragging(true);
+        void getCurrentWindow().startDragging().finally(() => setDragging(false));
       }}
       onLostPointerCapture={() => { start.current = null; }}
       onClick={event => {
@@ -73,9 +84,10 @@ function Pet() {
           setNotice("");
         }
       }}>
-      <img src={new URL("./pet.svg", import.meta.url).href} draggable={false} alt="小跃" />
+      <Character id={character} />
       {notice && <span className="notice" role="status">{notice}</span>}
-      {sleeping && <b aria-hidden="true">zᶻ</b>}
+      {thinking && <b className="dots" aria-label="思考中">···</b>}
+      {state === "sleep" && <b aria-hidden="true">zᶻ</b>}
     </button>
   );
 }

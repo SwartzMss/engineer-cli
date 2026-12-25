@@ -10,11 +10,16 @@ pub struct Preferences {
 }
 
 fn defaults() -> Value {
-    json!({"top":true,"compact":null,"agent":"TRAE CLI"})
+    json!({"top":true,"compact":null,"character":"robot","size":"medium","agent":"TRAE CLI"})
 }
 fn valid(key: &str, value: &Value) -> bool {
     match key {
         "top" | "compact" => value.is_boolean(),
+        "character" => matches!(
+            value.as_str(),
+            Some("robot" | "ninja" | "cat" | "shiba" | "ghost" | "dino")
+        ),
+        "size" => matches!(value.as_str(), Some("small" | "medium" | "large")),
         "agent" => chat::agents().iter().any(|a| a["name"] == *value),
         _ => false,
     }
@@ -75,10 +80,10 @@ pub fn reset_position(window: WebviewWindow, app: AppHandle) -> Result<(), Strin
         .map_err(|e| e.to_string())
 }
 
-fn apply(pet: &WebviewWindow, key: &str, value: &Value) -> tauri::Result<()> {
+fn apply(pet: &WebviewWindow, key: &str, values: &Value) -> tauri::Result<()> {
     match key {
-        "top" => pet.set_always_on_top(value == true),
-        "compact" => pet.emit_to("pet", "pet-mode", value == true),
+        "top" => pet.set_always_on_top(values["top"] == true),
+        "compact" | "character" | "size" => pet.emit_to("pet", "pet-appearance", values),
         _ => Ok(()),
     }
 }
@@ -114,9 +119,9 @@ pub fn configure(
     fs::create_dir_all(state.path.parent().unwrap())
         .and_then(|_| fs::write(&temp, next.to_string()))
         .map_err(|_| "无法写入设置")?;
-    apply(&pet, &key, &value).map_err(|e| e.to_string())?;
+    apply(&pet, &key, &next).map_err(|e| e.to_string())?;
     if fs::rename(&temp, &state.path).is_err() {
-        let _ = apply(&pet, &key, &saved[&key]);
+        let _ = apply(&pet, &key, &saved);
         return Err("无法保存设置".into());
     }
     *saved = next;
@@ -130,6 +135,21 @@ pub fn configure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn accepts_only_builtin_appearances() {
+        let initial = defaults();
+        assert_eq!(initial["character"], "robot");
+        assert_eq!(initial["size"], "medium");
+        for id in ["robot", "ninja", "cat", "shiba", "ghost", "dino"] {
+            assert!(valid("character", &json!(id)));
+        }
+        for size in ["small", "medium", "large"] {
+            assert!(valid("size", &json!(size)));
+        }
+        assert!(!valid("character", &json!("../unknown")));
+        assert!(!valid("size", &json!(0)));
+    }
+
     #[test]
     fn validates_supported_preferences() {
         let initial = defaults();
