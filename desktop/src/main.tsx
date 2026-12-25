@@ -22,7 +22,9 @@ function Pet() {
       setActivity(next);
       if (next === "idle") timer = window.setTimeout(() => change("sleep"), 60_000);
       else if (next !== "sleep") {
-        timer = window.setTimeout(() => change("idle"), next === "working" ? 12_000 : 3200);
+        // run_task always reports success or error. A manual task may first wait for a background
+        // check to release the CLI, so "working" only falls back to idle as a safety net.
+        timer = window.setTimeout(() => change("idle"), next === "working" ? 60_000 : 3200);
       }
     }
     change("idle");
@@ -33,7 +35,9 @@ function Pet() {
       setNotice(payload);
       if (payload) dismiss = window.setTimeout(() => setNotice(""), 8000);
     });
-    void Promise.all([messages, setupPet()]).then(() => invoke("monitor_ready")).catch(console.error);
+    // The monitor only needs the bubble listener. A layout failure must not stop background checks.
+    void Promise.all([messages, setupPet().catch(console.error)])
+      .then(() => invoke("monitor_ready")).catch(console.error);
     function wake() {
       if (state === "idle" || state === "sleep") change("idle");
     }
