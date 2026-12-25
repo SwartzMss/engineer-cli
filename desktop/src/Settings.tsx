@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { load } from "./petWindow";
 import "./settings.css";
 
@@ -26,7 +27,7 @@ function Switch({title, hint, value, onChange}: {title:string;hint?:string;value
 }
 
 export function Settings() {
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(location.hash === "#notifications" ? 2 : 0);
   const [prefs, setPrefs] = useState<Preferences>();
   const [monitor, setMonitor] = useState<Monitor>();
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -35,6 +36,11 @@ export function Settings() {
   const [update, setUpdate] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const listener = getCurrentWindow().listen("notifications", () => setPage(2));
+    return () => { void listener.then(stop => stop()); };
+  }, []);
 
   useEffect(() => {
     void Promise.all([invoke<Preferences>("preferences"), invoke<Monitor>("inbox_state"), invoke<Agent[]>("agents")])

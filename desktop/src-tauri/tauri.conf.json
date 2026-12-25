@@ -21,6 +21,14 @@
         "url": "index.html#status", "create": false, "center": true, "minWidth": 380, "minHeight": 420
       },
       {
+        "label": "chat", "title": "小跃 · AI 对话", "width": 520, "height": 620,
+        "url": "index.html#chat", "create": false, "center": true, "minWidth": 380, "minHeight": 420
+      },
+      {
+        "label": "inbox", "title": "小跃 · 消息中心", "width": 520, "height": 620,
+        "url": "index.html#inbox", "create": false, "center": true, "minWidth": 380, "minHeight": 420
+      },
+      {
         "label": "settings", "title": "小跃 · 设置", "width": 700, "height": 554,
         "url": "index.html#settings", "create": false, "center": true, "minWidth": 540, "minHeight": 420
       }
@@ -29,7 +37,7 @@
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
       "capabilities": [
         {
-          "identifier": "task-events", "windows": ["status", "settings"],
+          "identifier": "task-events", "windows": ["status", "chat", "inbox", "settings"],
           "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
         },
         {

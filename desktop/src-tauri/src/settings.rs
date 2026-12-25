@@ -122,7 +122,7 @@ pub fn configure(
     *saved = next;
     drop(saved);
     if key == "agent" {
-        let _ = app.emit_to("status", "default-agent", value);
+        let _ = app.emit_to("chat", "default-agent", value);
     }
     Ok(())
 }

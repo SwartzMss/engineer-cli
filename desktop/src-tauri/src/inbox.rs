@@ -181,7 +181,7 @@ pub fn inbox_action(
         }
         _ => return Err("未知消息操作".into()),
     }
-    let _ = app.emit_to("status", "inbox-changed", ());
+    let _ = app.emit_to("inbox", "inbox-changed", ());
     Ok(inbox.snapshot())
 }
 
@@ -222,7 +222,7 @@ async fn watch(app: AppHandle) {
                     };
                     let _ = app.emit_to("pet", "notice", title);
                 }
-                let _ = app.emit_to("status", "inbox-changed", ());
+                let _ = app.emit_to("inbox", "inbox-changed", ());
             }
         }
         let _ = tokio::time::timeout(INTERVAL, monitor.wake.notified()).await;

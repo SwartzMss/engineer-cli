@@ -6,6 +6,8 @@ import { setupPet } from "./petWindow";
 import "./style.css";
 
 import { Settings } from "./Settings";
+import { Chat } from "./Chat";
+import { Inbox } from "./Inbox";
 import { TaskCenter } from "./TaskCenter";
 
 const badges = { idle: "", sleep: "zᶻ", working: "↻", success: "✓", error: "!" };
@@ -83,6 +85,28 @@ function Pet() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  location.hash === "#settings" ? <Settings /> : getCurrentWindow().label === "status" ? <TaskCenter /> : <Pet />
-);
+function AssistantWindow() {
+  const label = getCurrentWindow().label;
+  if (label === "pet") return <Pet />;
+  if (label === "settings") return <Settings />;
+
+  const pages = {
+    chat: { title: "AI 对话", content: <Chat />, next: "status" },
+    status: { title: "任务中心", content: <TaskCenter />, next: "inbox" },
+    inbox: { title: "消息中心", content: <Inbox />, next: "notifications" },
+  } as const;
+  if (label !== "chat" && label !== "status" && label !== "inbox") return null;
+  const { title, content, next } = pages[label];
+  return <main>
+    <header>
+      <img src={new URL("./pet.svg", import.meta.url).href} alt="" />
+      <div><small>ENGINEER CLI</small><h1>{title}</h1></div>
+      <button onClick={() => void invoke("show_status", {page: next})}>
+        {next === "notifications" ? "通知设置" : pages[next].title}
+      </button>
+    </header>
+    {content}
+  </main>;
+}
+
+createRoot(document.getElementById("root")!).render(<AssistantWindow />);

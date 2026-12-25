@@ -158,10 +158,10 @@ impl Chat {
     }
 }
 fn check(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() == "status" {
+    if window.label() == "chat" {
         Ok(())
     } else {
-        Err("仅任务中心可以使用对话".into())
+        Err("仅 AI 对话窗口可以使用对话".into())
     }
 }
 #[tauri::command]

@@ -191,9 +191,22 @@ pub fn task_history(tasks: State<'_, Tasks>) -> Vec<Value> {
 }
 
 #[tauri::command]
-pub async fn run_task(app: AppHandle, tasks: State<'_, Tasks>, task: String) -> Result<(), String> {
+pub async fn run_task(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    tasks: State<'_, Tasks>,
+    task: String,
+) -> Result<(), String> {
     command(&task)?;
     tasks.begin(&task)?;
+    if window.label() == "inbox" {
+        if let Err(error) = super::show_status(app.clone(), "status".into()).await {
+            tasks.finish(Err(error.clone()), Duration::ZERO);
+            let _ = app.emit_to("status", "task-finished", ());
+            return Err(error);
+        }
+        let _ = app.emit_to("status", "task-started", ());
+    }
     let _ = app.emit_to("pet", "pet-activity", "working");
     let start = Instant::now();
     let result = query(&task).await;

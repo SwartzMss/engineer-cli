@@ -16,7 +16,7 @@ function Message({ role, text, tools }: Entry) {
   </article>;
 }
 
-export function Chat({ active }: { active: boolean }) {
+export function Chat() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agent, setAgent] = useState("");
   const defaultAgent = useRef("TRAE CLI");
@@ -46,13 +46,12 @@ export function Chat({ active }: { active: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (!active) return;
     void invoke<Agent[]>("agents").then(setAgents).catch(e => setError(String(e)));
-  }, [active]);
+  }, []);
 
   useEffect(() => {
-    if (active && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [active, partial, pending, rows, tools, approval]);
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [partial, pending, rows, tools, approval]);
 
   async function reset(next: string) {
     if (busy) return;
@@ -107,7 +106,7 @@ export function Chat({ active }: { active: boolean }) {
     }
   }
 
-  return <div className="chat" hidden={!active}>
+  return <div className="chat">
     <div className="bar">
       <label className="agent">ACP
         <select aria-label="对话客户端" disabled={busy} value={agent}

@@ -12,17 +12,21 @@ mod settings;
 mod tasks;
 use tasks::{run_task, task_history, Tasks};
 
+fn window_label(page: &str) -> Result<&str, String> {
+    match page {
+        "notifications" => Ok("settings"),
+        "settings" | "status" | "chat" | "inbox" => Ok(page),
+        _ => Err("未知页面".into()),
+    }
+}
+
 #[tauri::command]
 async fn show_status(app: AppHandle, page: String) -> Result<(), String> {
-    let label = match page.as_str() {
-        "settings" => "settings",
-        "status" | "chat" | "inbox" => "status",
-        _ => return Err("未知页面".into()),
-    };
+    let label = window_label(&page)?;
     if let Some(window) = app.get_webview_window(label) {
-        if label == "status" {
+        if page == "notifications" {
             window
-                .emit_to(label, "navigate", &page)
+                .emit_to(label, "notifications", ())
                 .map_err(|e| e.to_string())?;
         }
         return window
@@ -148,7 +152,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "status" && matches!(event, WindowEvent::Destroyed) {
+            if window.label() == "chat" && matches!(event, WindowEvent::Destroyed) {
                 window.state::<chat::Chat>().cancel();
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -160,4 +164,24 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("无法启动桌面助手");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_label;
+
+    #[test]
+    fn tray_entries_have_separate_on_demand_windows() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let windows = config["app"]["windows"].as_array().unwrap();
+        for page in ["chat", "status", "inbox", "settings"] {
+            let label = window_label(page).unwrap();
+            assert_eq!(label, page);
+            let window = windows.iter().find(|w| w["label"] == label).unwrap();
+            assert_eq!(window["create"], false);
+        }
+        assert_eq!(window_label("notifications").unwrap(), "settings");
+        assert!(window_label("pet").is_err());
+    }
 }
