@@ -10,8 +10,8 @@ const pages = [
   ["关于", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5"],
 ] as const;
 type Preferences = {
-  version: string; autostart: boolean | null; startupVisible: boolean;
-  compact: boolean | null; top: boolean; pass: boolean; agent: string;
+  version: string; autostart: boolean | null;
+  compact: boolean | null; top: boolean; agent: string;
 };
 type Agent = {name:string; available:boolean};
 type Monitor = {quiet:boolean; enabled:boolean};
@@ -98,15 +98,16 @@ export function Settings() {
           <h2>启动</h2>
           <div className="panel">
             <Switch title="开机自启动" hint={prefs.autostart === null ? "无法读取系统启动项" : "登录 Windows 后运行小跃"} value={prefs.autostart} onChange={()=>change("autostart",!prefs.autostart)} />
-            <Switch title="启动时显示小跃" hint="关闭后仅显示系统托盘图标" value={prefs.startupVisible} onChange={()=>change("startupVisible",!prefs.startupVisible)} />
           </div>
-          <h2>外观与交互</h2>
+          <h2>外观</h2>
           <div className="panel">
             <Row title="显示模式"><div className="modes" role="group" aria-label="显示模式">
               {["桌宠","悬浮球"].map((label,i)=><button key={label} aria-pressed={!!prefs.compact === !!i} onClick={()=>change("compact",!!i)}>{label}</button>)}
             </div></Row>
             <Switch title="窗口置顶" value={prefs.top} onChange={()=>change("top",!prefs.top)} />
-            <Switch title="鼠标穿透" hint="点击会穿过小跃，可从托盘设置关闭" value={prefs.pass} onChange={()=>change("pass",!prefs.pass)} />
+          </div>
+          <h2>位置</h2>
+          <div className="panel">
             <Row title="重置位置"><button className="action" onClick={()=>void perform(()=>invoke("reset_position"))}>移回屏幕中央</button></Row>
           </div>
         </>}

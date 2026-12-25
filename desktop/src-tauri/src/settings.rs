@@ -10,11 +10,11 @@ pub struct Preferences {
 }
 
 fn defaults() -> Value {
-    json!({"startupVisible":true,"top":true,"pass":false,"compact":null,"agent":"TRAE CLI"})
+    json!({"top":true,"compact":null,"agent":"TRAE CLI"})
 }
 fn valid(key: &str, value: &Value) -> bool {
     match key {
-        "startupVisible" | "top" | "pass" | "compact" => value.is_boolean(),
+        "top" | "compact" => value.is_boolean(),
         "agent" => chat::agents().iter().any(|a| a["name"] == *value),
         _ => false,
     }
@@ -61,10 +61,7 @@ pub fn pet_ready(
     window
         .set_always_on_top(values["top"] == true)
         .map_err(|e| e.to_string())?;
-    window
-        .set_ignore_cursor_events(values["pass"] == true)
-        .map_err(|e| e.to_string())?;
-    set_visible(&app, values["startupVisible"] == true).map_err(|e| e.to_string())
+    set_visible(&app, true).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -81,7 +78,6 @@ pub fn reset_position(window: WebviewWindow, app: AppHandle) -> Result<(), Strin
 fn apply(pet: &WebviewWindow, key: &str, value: &Value) -> tauri::Result<()> {
     match key {
         "top" => pet.set_always_on_top(value == true),
-        "pass" => pet.set_ignore_cursor_events(value == true),
         "compact" => pet.emit_to("pet", "pet-mode", value == true),
         _ => Ok(()),
     }
@@ -135,13 +131,13 @@ pub fn configure(
 mod tests {
     use super::*;
     #[test]
-    fn starts_visible_and_interactive() {
+    fn validates_supported_preferences() {
         let initial = defaults();
-        assert_eq!(initial["startupVisible"], true);
-        assert_eq!(initial["pass"], false);
+        assert_eq!(initial["top"], true);
         assert_eq!(initial["agent"], "TRAE CLI");
         assert!(valid("compact", &json!(true)));
-        assert!(!valid("pass", &json!("true")));
+        assert!(!valid("startupVisible", &json!(false)));
+        assert!(!valid("pass", &json!(true)));
         assert!(!valid("agent", &json!("arbitrary.exe")));
         assert!(!valid("autostart", &json!(true)));
     }
