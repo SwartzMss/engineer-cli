@@ -50,6 +50,12 @@ engineer-cli --json system update            # 以 JSON 查看版本和变更记
 
 更新结果显示当前版本、npm 上的最新版本和变更记录链接。脚本和 Agent 可读取 JSON 里的 `data.currentVersion`、`data.latestVersion` 和 `data.changelogUrl`。
 
+### 本地调用频率限制
+
+默认每条业务命令在任意连续 60 秒内最多启动 10 次。同一系统用户下，终端和不同 Agent 进程共用计数，换参数或工作目录不会重置。超限立即返回 `RATE_LIMIT_EXCEEDED`，请按 `error.details.retryAfterSeconds` 等待后再试。
+
+可在 `~/.engineer-cli/rate-limit.json` 调整默认值、域共享上限和具体子命令上限。例如 `{"domains":{"ppt":20},"commands":{"ppt build":3}}` 表示整个 ppt 域每分钟合计最多 20 次，其中 ppt build 最多 3 次。其他子命令仍各限 10 次。详见[配置、豁免与验证示例](docs/rate-limit.md)。
+
 ### 自动更新与使用统计
 
 npm 全局安装默认在首次业务命令结束后查询新版，此后每隔 24 小时由下一次调用触发。源码链接不参与自动升级。默认只检查，开启自动安装后将安装更高的稳定版，下次运行使用新版本。状态中的 `outcome` 显示最近的检查结果。自动检查或安装可能延长本次进程的退出时间，失败不改变业务命令的退出码。
@@ -153,6 +159,36 @@ engineer-cli --yes preferences remove <id>
 ```
 
 总入口 Skill 在每个会话首次启用时读取偏好。用户明确要求记住的跨项目习惯可以直接保存；推测出的习惯或范围不清的约定先向用户确认。已有安装可用 `engineer-cli --yes skills update engineer-cli` 同步 Skill。
+
+## Agent 自检与优化建议（`feedback`）
+
+在任务中遇到 CLI 参数试错、多轮往返过多或 Skill 指引含糊等卡点时，可由用户显式要求复盘，或由 Agent 在确实出现摩擦时克制询问，再将脱敏后的结构化优化建议记录到本地 `~/.engineer-cli/feedback.json` 并按需上报到内网接收服务（`POST /v1/feedback`），供维护者在只读看板的 [优化建议](http://127.0.0.1:8788/#feedback) 视图中查看汇总与热点。
+
+```sh
+# 预览提交（支持 CLI 参数或 --stdin 传入 JSON；未加 --yes 不会写入或联网）
+engineer-cli --json feedback submit \
+  --target-type cli --target "ppt build" --category repeated_retries --severity high \
+  --summary "标准版式互斥字段报错提示不够直观，导致连续重试。" \
+  --suggestion "在 PPT_SPEC_INVALID 提示中附带冲突字段路径和推荐拆分示例。" \
+  --commands "ppt build" --retries 3 --error-codes PPT_SPEC_INVALID
+
+# 确认后提交（若已开启使用统计或配置 ENGINEER_CLI_FEEDBACK_ENDPOINT / ENGINEER_CLI_TELEMETRY_ENDPOINT 则自动上报，否则仅存本地）
+engineer-cli --yes --json feedback submit --stdin < suggestion.json
+
+# 仅保存在本地不联网
+engineer-cli --yes --json feedback submit --local-only --stdin < suggestion.json
+
+# 查看本地记录 / 补传待上报记录 / 删除本地记录
+engineer-cli --json feedback list
+engineer-cli --yes --json feedback sync
+engineer-cli --yes --json feedback remove <id>
+```
+
+说明：
+
+- `feedback submit`、`sync`、`remove` 均为 `write` 命令，默认只预览，必须加全局 `--yes` 确认执行，`--dry-run` 始终优先。
+- 客户端与服务端均会拦截包含私钥、Bearer Token、常见 API Token 前缀的输入，并在预览阶段对本地用户绝对路径、邮箱等潜在隐私信息给出警告。
+- 若已开启使用统计且指向同一接收端，`feedback submit` 直接复用现有环境的 Bearer 鉴权凭证，无需重复注册；离线或网络失败时仍会以 `pending_upload` 保存在本机，后续可用 `feedback sync` 幂等补传。
 
 ## 代码审查（`review`）
 
@@ -310,7 +346,7 @@ src/
 ├── cli/
 │   ├── index.ts              根命令、全局选项、根钩子
 │   ├── commands/
-│   │   └── domains/           命令域定义（system、skills、preferences、review、ppt）
+│   │   └── domains/           命令域定义（system、skills、preferences、feedback、personality、review、ppt）
 │   ├── handlers/              命令处理与结果组织
 │   └── hooks/                 全局前置检查
 ├── runtime/                   本机运行时、代码审查引擎（review/）与 PPT 引擎（ppt/）

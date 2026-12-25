@@ -616,3 +616,87 @@ td[colspan] {
     display: none;
   }
 }
+.fb-note {
+  line-height: 1.7;
+}
+.fb-recent {
+  margin-top: 18px;
+}
+.fb-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fb-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.fb-item {
+  border: 1px solid #ebedf4;
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #fafbfe;
+}
+.fb-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.fb-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #ece9ff;
+  color: #5038d1;
+}
+.tag.skill {
+  background: #e2f5f2;
+  color: #087a6a;
+}
+.tag.cat {
+  background: #eef0f7;
+  color: #464c64;
+}
+.tag.sev-high {
+  background: #fde8ea;
+  color: #c63e52;
+}
+.tag.sev-medium {
+  background: #fff3da;
+  color: #9a5c0c;
+}
+.tag.sev-low {
+  background: #edf7f1;
+  color: #1f7a4c;
+}
+.fb-summary {
+  font-weight: 600;
+  color: #1e2338;
+  margin-bottom: 6px;
+}
+.fb-suggestion {
+  color: #464c64;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.fb-evidence {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #71788e;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+

@@ -2,6 +2,11 @@ import type { Command } from "commander";
 import { setCommandMetadata } from "./metadata.js";
 
 const domains = {
+  feedback: {
+    description:
+      "Record and report sanitized CLI or Skill optimization suggestions.",
+    load: () => import("./domains/feedback.js"),
+  },
   personality: {
     description: "十六型人格自测（含 A/T 扩展）。",
     load: () => import("./domains/personality.js"),

@@ -97,7 +97,7 @@ $env:DASHBOARD_ORIGIN = 'http://10.0.0.8:8788'
 $env:USAGE_PUBLIC_ENDPOINT = 'http://10.0.0.8:8787/v1/usage'
 ```
 
-两个监听地址可分别设置。使用 0.0.0.0 或 :: 时用防火墙限制来源，后台通配监听必须明确设置 DASHBOARD_ORIGIN。浏览器地址须与该来源一致，反向代理需保留 Host。USAGE_PUBLIC_ENDPOINT 供后台生成接入命令，不会改写客户端配置。仅向需要的网段开放接收端 POST /v1/register、/v1/usage、/v1/token/refresh 和 /v1/token/recover。HTTP 明文传输 Token 和恢复凭证，仅限受控网络。可让后台保留回环监听或通过 HTTPS 代理访问。关闭敏感日志。公开客户端提交的数据可伪造，只适合观察趋势。
+两个监听地址可分别设置。使用 0.0.0.0 或 :: 时用防火墙限制来源，后台通配监听必须明确设置 DASHBOARD_ORIGIN。浏览器地址须与该来源一致，反向代理需保留 Host。USAGE_PUBLIC_ENDPOINT 供后台生成接入命令，不会改写客户端配置。仅向需要的网段开放接收端 POST /v1/register、/v1/usage、/v1/feedback、/v1/token/refresh 和 /v1/token/recover。HTTP 明文传输 Token 和恢复凭证，仅限受控网络。可让后台保留回环监听或通过 HTTPS 代理访问。关闭敏感日志。公开客户端提交的数据可伪造，只适合观察趋势。
 
 CLI 启用时依次使用 --endpoint、ENGINEER_CLI_TELEMETRY_ENDPOINT、内置地址。本版内置地址留空，缺少地址时拒绝启用。已启用的环境保持原地址。HTTP 支持回环、私有 IPv4、IPv6 ULA 和 .internal 域名。其他内部 DNS 名称需用环境变量显式指定。公网 IP 需 HTTPS。
 
@@ -108,7 +108,7 @@ engineer-cli --yes system telemetry enable
 engineer-cli system telemetry status
 ```
 
-POST /v1/usage 接收 application/json，事务提交返回 204，格式错误返回 400，超限返回 413，媒体类型错误返回 415，存储失败返回 503。
+POST /v1/usage 与 POST /v1/feedback 接收 application/json，事务提交返回 204，格式错误或包含敏感凭据返回 400，超限返回 413，媒体类型错误返回 415，存储失败返回 503。`feedback_reports` 同样按 UTC 日保留近 90 天，只读看板通过 `GET /feedback`（`#feedback`）展示脱敏后的优化建议汇总，不含环境标识。
 
 在服务端用 SQLite 客户端打开 USAGE_DB，查询活跃环境和命令覆盖面。
 

@@ -9,6 +9,12 @@ import {
   limiter,
   randomSecret,
 } from "./security.js";
+import {
+  detectSensitiveContent,
+  feedbackSubmission,
+  maxFeedbackBytes,
+  type FeedbackSubmission,
+} from "../src/api/feedback.js";
 import { registration, maxBytes, usage, type Usage } from "../src/api/usage.js";
 
 const day = 86_400_000;
@@ -31,7 +37,14 @@ export function receiver(
     CREATE TABLE IF NOT EXISTS daily_usage(
       environment TEXT, day TEXT, version TEXT, platform TEXT, command TEXT, result TEXT,
       effect TEXT, count INTEGER, PRIMARY KEY(day,environment,version,platform,command,result,effect));
-    CREATE INDEX IF NOT EXISTS receipt_age ON receipts(received);`);
+    CREATE INDEX IF NOT EXISTS receipt_age ON receipts(received);
+    CREATE TABLE IF NOT EXISTS feedback_reports(
+      environment TEXT NOT NULL, feedback_id TEXT NOT NULL, day TEXT NOT NULL, received INTEGER NOT NULL,
+      version TEXT NOT NULL, platform TEXT NOT NULL, target_type TEXT NOT NULL, target TEXT NOT NULL,
+      category TEXT NOT NULL, severity TEXT NOT NULL, summary TEXT NOT NULL, suggestion TEXT NOT NULL,
+      commands TEXT NOT NULL, retries INTEGER, error_codes TEXT NOT NULL,
+      PRIMARY KEY(environment, feedback_id));
+    CREATE INDEX IF NOT EXISTS feedback_day ON feedback_reports(day);`);
   installations(db);
   const registerLimit = limiter(limits.registrations ?? 60, 60000);
   const tokenLimit = limiter(limits.requests ?? 30, 60000);
@@ -46,6 +59,10 @@ export function receiver(
   const receipt = db.prepare("INSERT OR IGNORE INTO receipts VALUES(?,?,?)");
   const increment = db.prepare(`INSERT INTO daily_usage VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT DO UPDATE SET count=count+excluded.count`);
+  const insertFeedback = db.prepare(
+    `INSERT OR IGNORE INTO feedback_reports
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  );
   function store(payload: Usage, now: number, id: string) {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -80,12 +97,58 @@ export function receiver(
       throw error;
     }
   }
+  function storeFeedback(
+    payload: FeedbackSubmission,
+    now: number,
+    id: string,
+  ) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (
+        !db
+          .prepare(
+            "UPDATE installations SET last_seen=? WHERE environment=? AND revoked IS NULL AND expires>?",
+          )
+          .run(now, id, now).changes
+      ) {
+        db.exec("ROLLBACK");
+        return false;
+      }
+      for (const item of payload.items) {
+        insertFeedback.run(
+          id,
+          item.feedback_id,
+          item.day,
+          now,
+          item.version,
+          item.platform,
+          item.target_type,
+          item.target,
+          item.category,
+          item.severity,
+          item.summary,
+          item.suggestion,
+          JSON.stringify(item.commands ?? []),
+          item.retries ?? null,
+          JSON.stringify(item.error_codes ?? []),
+        );
+      }
+      db.exec("COMMIT");
+      return true;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   function cleanup() {
     const now = Date.now();
     db.prepare("DELETE FROM daily_usage WHERE day < ?").run(
       date(now - 89 * day),
     );
     db.prepare("DELETE FROM receipts WHERE received < ?").run(now - 92 * day);
+    db.prepare("DELETE FROM feedback_reports WHERE day < ?").run(
+      date(now - 89 * day),
+    );
   }
   cleanup();
   const timer = setInterval(() => {
@@ -104,6 +167,7 @@ export function receiver(
         "/v1/token/refresh",
         "/v1/token/recover",
         "/v1/usage",
+        "/v1/feedback",
       ].includes(route)
     )
       return res.writeHead(404).end();
@@ -138,7 +202,15 @@ export function receiver(
         req.headers.authorization ?? "",
       )?.[1];
       if (!registering && !bearer) return res.writeHead(401).end();
-      const raw = await body(req, res, route === "/v1/usage" ? maxBytes : 1024);
+      const raw = await body(
+        req,
+        res,
+        route === "/v1/feedback"
+          ? maxFeedbackBytes
+          : route === "/v1/usage"
+            ? maxBytes
+            : 1024,
+      );
       if (res.writableEnded) return;
       const now = Date.now();
       if (registering) {
@@ -224,12 +296,31 @@ export function receiver(
           ...extra(id),
         });
       }
+      const first = date(now - 89 * day);
+      const last = date(now + day);
+      if (route === "/v1/feedback") {
+        const parsed = feedbackSubmission.safeParse(raw);
+        if (!parsed.success) return res.writeHead(400).end();
+        if (environment(parsed.data.environment_id) !== id)
+          return res.writeHead(403).end();
+        if (
+          parsed.data.items.some(
+            (item) =>
+              item.day < first ||
+              item.day > last ||
+              detectSensitiveContent([item.summary, item.suggestion]).blocked
+                .length > 0,
+          )
+        )
+          return res.writeHead(400).end();
+        if (!storeFeedback(parsed.data, now, id))
+          return res.writeHead(403).end();
+        return res.writeHead(204).end();
+      }
       const parsed = usage.safeParse(raw);
       if (!parsed.success) return res.writeHead(400).end();
       if (environment(parsed.data.environment_id) !== id)
         return res.writeHead(403).end();
-      const first = date(now - 89 * day);
-      const last = date(now + day);
       if (
         parsed.data.batches.some((batch) =>
           batch.counts.some((row) => row.day < first || row.day > last),

@@ -18,7 +18,11 @@ export function internalHost(host: string) {
   return address === "localhost" || address.endsWith(".internal");
 }
 
-export function receiverUrl(value: string, trusted?: string) {
+function validateEndpoint(
+  value: string,
+  allowedPaths: readonly string[],
+  trusted?: string,
+) {
   const url = new URL(value);
   const allowed =
     url.protocol === "https:" ||
@@ -34,8 +38,18 @@ export function receiverUrl(value: string, trusted?: string) {
     url.password ||
     url.search ||
     url.hash ||
-    url.pathname !== "/v1/usage"
+    !allowedPaths.includes(url.pathname)
   )
-    throw new Error("Invalid usage endpoint");
+    throw new Error("Invalid receiver endpoint");
+  return url;
+}
+
+export function receiverUrl(value: string, trusted?: string) {
+  return validateEndpoint(value, ["/v1/usage"], trusted).href;
+}
+
+export function feedbackUrl(value: string, trusted?: string) {
+  const url = validateEndpoint(value, ["/v1/usage", "/v1/feedback"], trusted);
+  url.pathname = "/v1/feedback";
   return url.href;
 }

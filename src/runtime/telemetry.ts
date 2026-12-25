@@ -95,8 +95,13 @@ function credential(db: Database) {
   return auth;
 }
 
-async function authenticate(target: string, id: string, forceRecovery = false) {
-  if (blocked()) return;
+async function authenticate(
+  target: string,
+  id: string,
+  forceRecovery = false,
+  ignoreEnvBlock = false,
+) {
+  if (!ignoreEnvBlock && blocked()) return;
   const current = await edit((db) => {
     const config = rows(db, "SELECT id,endpoint FROM settings")[0];
     if (config?.id !== id || config.endpoint !== target) return;
@@ -167,6 +172,61 @@ async function authenticate(target: string, id: string, forceRecovery = false) {
       ],
     );
     return result.token;
+  });
+}
+
+export async function configuredEndpoint(): Promise<string | undefined> {
+  const bytes = await read(path);
+  if (!bytes) return undefined;
+  const SQL = await init();
+  const db = new SQL.Database(bytes);
+  try {
+    const state = rows(db, "SELECT endpoint FROM settings")[0];
+    return typeof state?.endpoint === "string" ? state.endpoint : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    db.close();
+  }
+}
+
+export async function activeCredential(
+  origin: string,
+  forceRecovery = false,
+): Promise<{ environmentId: string; token: string } | undefined> {
+  const bytes = await read(path);
+  if (!bytes) return undefined;
+  const SQL = await init();
+  const db = new SQL.Database(bytes);
+  let id: string | undefined;
+  let savedEndpoint: string | undefined;
+  try {
+    const state = rows(db, "SELECT id,endpoint FROM settings")[0];
+    if (typeof state?.id !== "string" || typeof state?.endpoint !== "string")
+      return undefined;
+    if (new URL(state.endpoint).origin !== origin) return undefined;
+    id = state.id;
+    savedEndpoint = state.endpoint;
+  } catch {
+    return undefined;
+  } finally {
+    db.close();
+  }
+  const token = await authenticate(savedEndpoint, id, forceRecovery, true);
+  if (!token) return undefined;
+  return { environmentId: id, token };
+}
+
+export async function markCredentialRejected(
+  environmentId: string,
+  statusCode: 401 | 403,
+) {
+  await edit((db) => {
+    if (rows(db, "SELECT id FROM settings")[0]?.id !== environmentId) return;
+    db.run(
+      "UPDATE credentials SET state=?,token=NULL,nonce=NULL,recovery=NULL",
+      [statusCode === 403 ? "revoked" : "rejected"],
+    );
   });
 }
 
