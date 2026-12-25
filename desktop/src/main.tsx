@@ -10,6 +10,16 @@ import { Settings } from "./Settings";
 import { Chat } from "./Chat";
 import { Inbox } from "./Inbox";
 
+// Replace WebView2's browser menu before any of the windows render.
+document.addEventListener("contextmenu", event => {
+  event.preventDefault();
+  const { label } = getCurrentWindow();
+  const editable = event.target instanceof HTMLTextAreaElement && !event.target.disabled;
+  if (label === "pet" || (label === "chat" && (editable || window.getSelection()?.toString()))) {
+    void invoke("context_menu", { editable }).catch(console.error);
+  }
+});
+
 function Pet() {
   const [notice, setNotice] = useState("");
   const [sleeping, setSleeping] = useState(false);

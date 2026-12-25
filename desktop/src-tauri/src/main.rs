@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::{
-    menu::{MenuBuilder, MenuItem},
+    menu::{Menu, MenuBuilder, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, WindowEvent,
 };
@@ -59,7 +59,28 @@ fn open(app: &AppHandle, page: &str) {
     });
 }
 
-struct Visibility(MenuItem<tauri::Wry>);
+struct Menus {
+    assistant: Menu<tauri::Wry>,
+    toggle: MenuItem<tauri::Wry>,
+    edit: Menu<tauri::Wry>,
+    copy: Menu<tauri::Wry>,
+}
+
+#[tauri::command]
+async fn context_menu(
+    window: tauri::WebviewWindow,
+    menus: tauri::State<'_, Menus>,
+    editable: bool,
+) -> Result<(), String> {
+    let menu = match window.label() {
+        "pet" => &menus.assistant,
+        "chat" if editable => &menus.edit,
+        "chat" => &menus.copy,
+        _ => return Ok(()),
+    };
+    window.popup_menu(menu).map_err(|e| e.to_string())
+}
+
 fn set_visible(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     if let Some(pet) = app.get_webview_window("pet") {
         if visible {
@@ -67,7 +88,7 @@ fn set_visible(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         } else {
             pet.hide()?
         }
-        app.state::<Visibility>().0.set_text(if visible {
+        app.state::<Menus>().toggle.set_text(if visible {
             "隐藏小跃"
         } else {
             "显示小跃"
@@ -92,6 +113,7 @@ fn main() {
             cli::settings_info,
             cli::check_update,
             show_status,
+            context_menu,
             inbox::monitor_ready,
             inbox::inbox_state,
             inbox::inbox_action,
@@ -109,7 +131,18 @@ fn main() {
                 .separator()
                 .text("exit", "退出")
                 .build()?;
-            app.manage(Visibility(toggle));
+            app.manage(Menus {
+                assistant: menu.clone(),
+                toggle,
+                edit: MenuBuilder::new(app)
+                    .cut_with_text("剪切")
+                    .copy_with_text("复制")
+                    .paste_with_text("粘贴")
+                    .separator()
+                    .select_all_with_text("全选")
+                    .build()?,
+                copy: MenuBuilder::new(app).copy_with_text("复制").build()?,
+            });
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("小跃 · Engineer CLI")
