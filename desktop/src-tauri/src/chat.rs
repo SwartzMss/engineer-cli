@@ -14,7 +14,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
     sync::oneshot,
-    time::timeout,
+    time::{sleep, sleep_until, timeout, Instant},
 };
 
 struct Agent {
@@ -176,10 +176,43 @@ pub fn decide(
 }
 
 type Emit<'a> = &'a (dyn Fn(Value) -> Result<(), String> + Sync);
+
+const TURN_LIMIT: Duration = Duration::from_secs(300);
+
+// Per-turn time limit. Time spent waiting for the user's approval does not count.
+struct Budget(Mutex<(Instant, Option<Instant>)>);
+impl Budget {
+    fn new(limit: Duration) -> Self {
+        Self(Mutex::new((Instant::now() + limit, None)))
+    }
+    fn pause(&self) {
+        self.0.lock().unwrap().1.get_or_insert_with(Instant::now);
+    }
+    fn resume(&self) {
+        let mut budget = self.0.lock().unwrap();
+        if let Some(paused) = budget.1.take() {
+            budget.0 += paused.elapsed();
+        }
+    }
+    async fn expired(&self) {
+        loop {
+            let (deadline, paused) = *self.0.lock().unwrap();
+            if paused.is_some() {
+                sleep(Duration::from_secs(1)).await;
+            } else if deadline <= Instant::now() {
+                return;
+            } else {
+                sleep_until(deadline).await;
+            }
+        }
+    }
+}
+
 struct Turn<'a> {
     state: &'a Chat,
     token: Arc<()>,
     emit: Emit<'a>,
+    budget: &'a Budget,
     text: String,
     tools: Vec<String>,
 }
@@ -219,7 +252,9 @@ impl Turn<'_> {
         (self.emit)(
             json!({"approval":{"id":id,"title":call["title"],"input":call["rawInput"],"locations":call["locations"]}}),
         )?;
+        self.budget.pause();
         let allow = rx.await.unwrap_or(false);
+        self.budget.resume();
         Ok(permission(params, allow))
     }
     fn update(&mut self, update: &Value) -> Result<(), String> {
@@ -411,10 +446,12 @@ pub async fn chat(
         slot.idle.take().filter(|s| s.agent == agent)
     };
     let emit = |v| events.send(v).map_err(|_| "窗口已关闭".to_owned());
+    let budget = Budget::new(TURN_LIMIT);
     let mut turn = Turn {
         state: &state,
         token: token.clone(),
         emit: &emit,
+        budget: &budget,
         text: String::new(),
         tools: vec![],
     };
@@ -427,7 +464,8 @@ pub async fn chat(
     let result = tokio::select! {
         biased;
         _=rx=>Err("已停止，会话已结束".into()),
-        output=timeout(Duration::from_secs(300),work)=>output.unwrap_or_else(|_|Err("本轮对话超时，请重新发送".into())),
+        output=work=>output,
+        _=budget.expired()=>Err("本轮对话超时，请重新发送".into()),
     };
     if result.is_err() {
         if let Some(s) = session.as_mut() {
@@ -474,10 +512,12 @@ mod tests {
     #[test]
     fn multiple_tools_and_streaming() {
         let state = Chat::default();
+        let budget = Budget::new(TURN_LIMIT);
         let mut turn = Turn {
             state: &state,
             token: Arc::new(()),
             emit: &|_| Ok(()),
+            budget: &budget,
             text: String::new(),
             tools: vec![],
         };
@@ -489,16 +529,36 @@ mod tests {
         assert_eq!(turn.text, "onetwo");
         assert_eq!(turn.tools, ["one", "two"]);
     }
+    #[test]
+    fn approval_wait_is_not_counted() {
+        tauri::async_runtime::block_on(async {
+            let budget = Budget::new(Duration::from_millis(300));
+            budget.pause();
+            // Paused well past the limit: the turn must not expire while waiting for the user.
+            assert!(timeout(Duration::from_millis(600), budget.expired())
+                .await
+                .is_err());
+            budget.resume();
+            assert!(timeout(Duration::from_millis(150), budget.expired())
+                .await
+                .is_err());
+            assert!(timeout(Duration::from_secs(3), budget.expired())
+                .await
+                .is_ok());
+        })
+    }
     #[cfg(windows)]
     #[test]
     #[ignore = "uses the local TRAE login and sends two test prompts"]
     fn trae_roundtrip() {
         tauri::async_runtime::block_on(async {
             let state = Chat::default();
+            let budget = Budget::new(TURN_LIMIT);
             let mut turn = Turn {
                 state: &state,
                 token: Arc::new(()),
                 emit: &|_| Ok(()),
+                budget: &budget,
                 text: String::new(),
                 tools: vec![],
             };

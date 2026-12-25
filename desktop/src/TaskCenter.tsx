@@ -92,7 +92,10 @@ export function TaskCenter() {
   }
 
   useEffect(() => {
-    const showTasks = getCurrentWindow().listen("open-inbox", () => setChat(false));
+    // Reopening the window must not interrupt the chat view. Only an inbox request switches back.
+    const showTasks = getCurrentWindow().listen<boolean>("open-inbox", ({ payload }) => {
+      if (payload) setChat(false);
+    });
     const ready = getCurrentWindow().listen("task-finished", () => {
       if (!lock.current) void sync().catch(e => setError(String(e)));
     });
