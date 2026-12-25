@@ -8,9 +8,9 @@
 
 - `dev-wrapped` Skill 新增英雄角色画像能力（`--cast marvel` / `--persona-pack <file.json>` / `--character <id>` / `--avatar <image>`）：内置 8 位漫威工程角色加权匹配器（含隐藏副人格 `runnerUp`）与 8 套原创矢量 SVG 图腾，三套卡片皮肤自动联动角色配色，支持离线 Base64 内嵌本地头像且兼容旧版 `recap.json` 与 `--safe --strip-raw` 物理脱敏。
 
-- 新增只读命令 `system capabilities` 和 `skills show <name>`。小跃支持最多四步的工具调用、按需读取内置技能和逐次确认 TRAE 技能安装。旧 CLI 可继续使用四项固定查询。
+- 新增只读命令 `system capabilities` 和 `skills show <name>`。
 
-- 小跃新增 AI 对话，支持自定义 Chat Completions 地址、流式回复、停止生成和最近 10 轮本机历史。只读工具默认关闭。无需调整现有 CLI 安装和脚本。
+- 小跃 AI 对话改用本机 ACP 客户端，默认使用 TRAE CLI。移除自定义 API 地址、密钥和模型设置。请先在终端登录相应 CLI。工具由所选 CLI 调度，授权请求支持逐次确认。新对话不再导入旧的本地历史。
 
 - 小跃新增消息中心与免打扰。可选每 15 分钟检查 TRAE 技能冲突和上次更新结果，默认关闭，不改变原有 CLI 自动更新策略。
 

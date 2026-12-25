@@ -70,13 +70,18 @@ npm run tauri -- build --no-bundle
 
 ## AI 对话
 
-在任务中心右上角选择 **AI 对话**。首次填写服务的 API 地址和模型 ID，例如 `http://localhost:8000/v1` 和 vLLM 启动时配置的模型名。也支持完整的 `/v1/chat/completions` 地址。使用支持 OpenAI Chat Completions 流式接口的服务，按需填写 API Key。助手不会自行选择公网服务。
+在任务中心选择 **AI 对话**。小跃默认通过 [ACP](https://agentclientprotocol.com/protocol/v1/prompt-turn) 连接 TRAE CLI，直接使用客户端已有的登录状态和默认模型。首次使用前可在终端执行 `traecli login status` 检查登录状态。如未登录，请运行 `traecli login`。无需向小跃提供 API 地址、密钥或模型 ID。
 
-- 直连模型，不跟随重定向。HTTP 会明文传输请求和密钥，建议优先使用 HTTPS。每次请求最长 120 秒。服务需提供 SSE 文本增量并以 `[DONE]` 结束。
-- 输入问题后按 Enter 发送，Shift + Enter 换行。可停止当前生成，关闭任务窗口也会取消对话。停止或失败后问题会回到输入框。
-- API 地址、模型名和最近 10 轮成功对话以明文保存于本机 WebView 存储。下次发送会带上这些对话。点“清空对话”删除本机历史，切换服务地址或模型并保存也会清空。密钥只保留在当前任务窗口，改地址或关闭窗口后须重填。
-- 默认不开启工具。开启后每次提问最多执行 4 步，每步调用一个工具。相同请求不会重复执行。服务需支持流式 function calling。对话展示工具执行顺序，查询不写入手动任务列表。
-- 默认工具只返回版本与架构、技能名称与状态、更新策略与结果、PPT 主题名与 ID。另行勾选技能权限后，模型可获取内置技能名称并请求对应的 SKILL.md 正文（上限 32 KiB）。仅对可信模型开放。
-- 请求安装单个 TRAE 全局技能时，桌面端先运行 `--dry-run skills install <name>` 并结束模型调用。检查名称、版本、目标路径后选择拒绝或确认。确认时重新预览，只有预览一致才执行 `--yes skills install <name>`。关闭窗口不会批准待处理的请求。安装路径不发给模型。
-- 旧版 CLI 没有命令清单时仅提供原有四项只读查询。要体验技能读取与安装预览，可从同一次 Windows desktop 构建下载并解压 `engineer-cli-npm`，在解压目录执行 `npm install -g ./swartzmss-engineer-cli-0.1.0.tgz`。依赖需使用 npm 源或本地缓存，安装会替换全局版本。执行 `engineer-cli --json system capabilities` 核对。
-- 示例提问：“先查我的本机环境，再列出已安装的 TRAE 技能。”或“读取 pptx 技能并说明使用方法。”或“帮我预览安装 pptx。”
+| 客户端 | 对应的本机 ACP 命令 |
+| --- | --- |
+| TRAE CLI | `traecli acp serve`，优先启动其 Windows 可执行文件 `traex.exe` |
+| Codex ACP | `codex-acp` |
+| Claude Agent ACP | `claude-agent-acp` 或 `claude-code-acp` |
+| OpenCode | `opencode acp` |
+| Gemini CLI | `gemini --acp` |
+
+- 仅使用已安装且支持 ACP v1 的客户端。未检测到的选项不可选。更改 PATH 后请退出并重新启动小跃。普通 Codex 和 Claude 命令需要另外安装相应的 ACP 适配器。
+- Enter 发送，Shift + Enter 换行。每轮只发送本次输入，由同一 ACP 会话保留上下文。停止生成、新建对话、切换客户端、关闭任务中心或单轮超时（5 分钟）后结束会话。小跃仅在窗口中展示最近 20 轮，不读取旧版自定义 API 配置或聊天记录。所选 CLI 可能自行保留会话并向其模型服务发送内容。
+- 工作目录为 `%LOCALAPPDATA%\EngineerAssistant\workspace`。小跃为 TRAE 请求只读沙箱和按需审批，其他客户端遵循各自配置。只使用可信客户端。小跃不提供文件或终端 RPC，也不自行执行模型文本中的命令。
+- 工具由客户端调度，可在一次回复中显示多个工具。收到 [ACP 授权请求](https://agentclientprotocol.com/protocol/v1/tool-calls) 时，核对操作和参数后选择“拒绝”或“仅允许这次”。仅提供永久授权的请求会被拒绝。CLI 本身允许的操作可能无需询问。旧版专用技能安装卡片已移除，任务中心的固定查询保持不变。
+- 开发验证可在 `desktop/src-tauri` 执行 `cargo test --locked trae_roundtrip -- --ignored`。此项会使用本机 TRAE 登录向模型发送两条测试消息，常规测试跳过它。

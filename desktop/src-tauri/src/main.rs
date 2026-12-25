@@ -39,7 +39,8 @@ fn main() {
         .manage(Tasks::default())
         .manage(chat::Chat::default())
         .invoke_handler(tauri::generate_handler![
-            tasks::approve_install,
+            chat::agents,
+            chat::decide,
             chat::chat,
             chat::stop_chat,
             show_status,
@@ -91,7 +92,10 @@ fn main() {
                             .and_then(|_| pet.show()),
                         "pass" => pet.set_ignore_cursor_events(true),
                         "hide" => pet.hide(),
-                        "exit" => return app.exit(0),
+                        "exit" => {
+                            app.state::<chat::Chat>().cancel();
+                            return app.exit(0);
+                        }
                         _ => return,
                     };
                     if let Err(e) = result {
