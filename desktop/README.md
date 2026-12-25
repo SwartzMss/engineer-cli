@@ -81,7 +81,7 @@ npm run tauri -- build --no-bundle
 | Gemini CLI | `gemini --acp` |
 
 - 仅使用已安装且支持 ACP v1 的客户端。未检测到的选项不可选。更改 PATH 后请退出并重新启动小跃。普通 Codex 和 Claude 命令需要另外安装相应的 ACP 适配器。
-- Enter 发送，Shift + Enter 换行。每轮只发送本次输入，由同一 ACP 会话保留上下文。停止生成、新建对话、切换客户端、关闭任务中心或单轮超时（5 分钟）后结束会话。小跃仅在窗口中展示最近 20 轮，不读取旧版自定义 API 配置或聊天记录。所选 CLI 可能自行保留会话并向其模型服务发送内容。
+- Enter 发送，Shift + Enter 换行。每轮只发送本次输入，由同一 ACP 会话保留上下文。停止生成、新建对话、切换客户端、关闭任务中心或单轮超时（5 分钟，等待授权确认的时间不计入）后结束会话。小跃仅在窗口中展示最近 20 轮，不读取旧版自定义 API 配置或聊天记录。所选 CLI 可能自行保留会话并向其模型服务发送内容。
 - 工作目录为 `%LOCALAPPDATA%\EngineerAssistant\workspace`。小跃为 TRAE 请求只读沙箱和按需审批，其他客户端遵循各自配置。只使用可信客户端。小跃不提供文件或终端 RPC，也不自行执行模型文本中的命令。
 - 工具由客户端调度，可在一次回复中显示多个工具。收到 [ACP 授权请求](https://agentclientprotocol.com/protocol/v1/tool-calls) 时，核对操作和参数后选择“拒绝”或“仅允许这次”。仅提供永久授权的请求会被拒绝。CLI 本身允许的操作可能无需询问。旧版专用技能安装卡片已移除，任务中心的固定查询保持不变。
 - 开发验证可在 `desktop/src-tauri` 执行 `cargo test --locked trae_roundtrip -- --ignored`。此项会使用本机 TRAE 登录向模型发送两条测试消息，常规测试跳过它。
