@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
 const day = 86400000;
 import { active, growth } from "./growth.js";
+import { feedbackExamples, summarizeFeedback } from "./feedback.js";
 const metrics = `count(DISTINCT CASE WHEN ${active} THEN environment END) AS active,
   coalesce(sum(count),0) AS calls,
   coalesce(sum(CASE WHEN result='success' THEN count ELSE 0 END),0) AS successes,
@@ -135,19 +136,32 @@ export function dashboard(
       const url = new URL(req.url!, "http://localhost");
       if (req.method !== "GET") return res.writeHead(405).end();
       const report = url.pathname;
-      if (report === "/stats" || report === "/growth") {
+      if (
+        report === "/stats" ||
+        report === "/growth" ||
+        report === "/feedback"
+      ) {
         const compare = report === "/growth";
+        const isFeedback = report === "/feedback";
         const days = Number(url.searchParams.get("days") ?? 30);
         if (!(compare ? [7, 30] : [7, 30, 90]).includes(days))
           return res.writeHead(400).end();
         const demo = url.searchParams.get("demo") === "1";
-        const source = demo ? examples() : db;
+        const source = demo
+          ? isFeedback
+            ? feedbackExamples()
+            : examples()
+          : db;
         try {
           const response = JSON.stringify({
             demo,
             endpoint: config?.endpoint ?? null,
             endpointRequiresEnv: config?.endpointRequiresEnv ?? false,
-            ...(compare ? growth(source, days) : summarize(source, days)),
+            ...(compare
+              ? growth(source, days)
+              : isFeedback
+                ? summarizeFeedback(source, days)
+                : summarize(source, days)),
           });
           return res
             .writeHead(200, { "Content-Type": "application/json" })

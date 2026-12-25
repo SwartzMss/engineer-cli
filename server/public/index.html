@@ -30,7 +30,8 @@
     <main class="wrap" id="content">
       <nav class="seg" id="views" aria-label="分析页面">
         <button data-view="stats" aria-pressed="true">使用概览</button
-        ><button data-view="growth">增长分析</button>
+        ><button data-view="growth">增长分析</button
+        ><button data-view="feedback">优化建议</button>
       </nav>
       <div class="heading">
         <div>
@@ -66,7 +67,9 @@
               <button data-key="added" hidden>新增</button
               ><button data-key="cumulative" hidden>累计</button
               ><button data-key="active" aria-pressed="true">活跃环境</button
-              ><button data-key="calls">调用次数</button>
+              ><button data-key="calls">调用次数</button
+              ><button data-key="reports" hidden>建议条数</button
+              ><button data-key="high" hidden>高优建议</button>
             </div>
           </div>
           <div id="plot">
@@ -92,6 +95,12 @@
             </select>
           </div>
           <div id="ranking"></div>
+        </section>
+        <section id="fbHotspotsSection" hidden>
+          <div class="section-head">
+            <h2>高频摩擦热点</h2>
+          </div>
+          <div id="fbHotspots"></div>
         </section>
       </div>
       <section id="growthTable" hidden>
@@ -126,6 +135,43 @@
         <section>
           <h2>版本分布</h2>
           <div id="versions"></div>
+        </section>
+      </div>
+      <div id="feedbackPanels" hidden>
+        <div class="grid lower">
+          <section>
+            <h2>问题类型分布</h2>
+            <div id="fbCategories"></div>
+          </section>
+          <section>
+            <h2>优化建议说明</h2>
+            <p class="caption fb-note">
+              仅展示经用户预览确认并脱敏上报的 CLI / Skill 改进建议，不含环境标识、源码或密钥。可按目标与分类筛选，指导迭代优先级。
+            </p>
+          </section>
+        </div>
+        <section class="fb-recent">
+          <div class="section-head">
+            <h2>最近优化建议</h2>
+            <div class="fb-filters">
+              <select id="fbTargetFilter" aria-label="按对象筛选">
+                <option value="all">全部对象</option>
+                <option value="cli">仅 CLI</option>
+                <option value="skill">仅 Skill</option>
+              </select>
+              <select id="fbCategoryFilter" aria-label="按类型筛选">
+                <option value="all">全部问题类型</option>
+                <option value="repeated_retries">参数/调用试错</option>
+                <option value="too_many_roundtrips">多轮往返过多</option>
+                <option value="skill_ambiguity">Skill 指引含糊</option>
+                <option value="output_bloat">输出冗长</option>
+                <option value="missing_capability">缺少能力</option>
+                <option value="slow_execution">执行偏慢</option>
+                <option value="other">其他</option>
+              </select>
+            </div>
+          </div>
+          <div id="fbItems"></div>
         </section>
       </div>
       <footer>
