@@ -29,11 +29,12 @@ dd { margin: 0; text-align: right; font: 600 13px Consolas, monospace; }
 .success { color: #09664f; }
 .error, [role=alert] { color: #a03927; }
 
+.inbox-empty { margin: 0; padding: 30vh 0 0; text-align: center; color: #536b76; }
 .inbox { background: #fff; border-radius: 14px; margin-top: 14px; }
 .controls { display: flex; align-items: center; justify-content: space-between; color: #087564; }
 .messages button { font-size: 12px; padding: 6px 9px; border-radius: 8px; background: #edf4f4; }
 .controls button:disabled { opacity: .55; cursor: default; }
 .messages p { font-size: 13px; line-height: 1.5; margin: 7px 0; }
-.feed article { margin-top: 10px; border-top: 1px solid #deebe8; padding-top: 10px; }
+.controls ~ .feed article:first-child, .feed article + article { margin-top: 10px; border-top: 1px solid #deebe8; padding-top: 10px; }
 .feed button { float: right; }
 .feed b { color: #126456; }

@@ -4,13 +4,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 type Source = "skills" | "updates";
 type Message = { id: number; task: Source; title: string; text: string; at: number; read: boolean };
-type Snapshot = { enabled: boolean; quiet: boolean; last: number | null; messages: Message[] };
+type Snapshot = { messages: Message[] };
 
 export function Inbox() {
-  const [box, setBox] = useState<Snapshot>({ enabled: false, quiet: false, last: null, messages: [] });
+  const [box, setBox] = useState<Snapshot>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const unread = box.messages.filter(msg => !msg.read).length;
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -35,16 +34,18 @@ export function Inbox() {
     }
   }
 
+  if (!box?.messages.length) {
+    if (error) return <p role="alert">{error}</p>;
+    return box ? <p className="inbox-empty" role="status">暂无未读消息</p> : null;
+  }
+
+  const unread = box.messages.filter(msg => !msg.read).length;
   return <section className="inbox messages">
-      <div className="controls">
-        <strong>{unread ? unread + " 条未读" : "没有未读消息"}</strong>
-        <button disabled={saving || !unread} onClick={() => void change()}>全部已读</button>
-      </div>
-      <p>{box.enabled ? "每 15 分钟检查一次" : "定时检查已关闭"}{box.quiet && " · 免打扰"}</p>
-      <small>{box.last ? "上次检查 " + new Date(box.last).toLocaleString("zh-CN") :
-        box.enabled ? "正在检查…" : "可在通知设置中开启检查"}</small>
+      {unread > 0 && <div className="controls">
+        <strong>{unread} 条未读</strong>
+        <button disabled={saving} onClick={() => void change()}>全部已读</button>
+      </div>}
       {error && <p role="alert">{error}</p>}
-      {!box.messages.length && <p>暂无消息</p>}
       <div className="feed">{box.messages.map(msg => <article key={msg.id}>
         <button disabled={saving} onClick={() => void change(msg.task)}>
           {msg.task === "skills" ? "查看技能" : "查看更新"}
