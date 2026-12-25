@@ -1,11 +1,12 @@
 import { availableMonitors, getCurrentWindow, LogicalSize, PhysicalPosition } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { placement } from "./placement";
 
 const key = "pet.layout.v1";
 type Point = { x: number; y: number };
 type Layout = { compact: boolean; point?: Point };
 
-function load(): Layout {
+export function load(): Layout {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null");
     return { compact: saved?.compact === true, point: saved?.point };
@@ -41,7 +42,8 @@ export async function setupPet() {
   }
 
   try {
-    await apply(compact);
+    const prefs = await invoke<{compact:boolean|null}>("preferences");
+    await apply(prefs.compact ?? compact);
     await pet.onMoved(({ payload: { x, y } }) => {
       point = { x, y };
       window.clearTimeout(timer);
@@ -53,6 +55,6 @@ export async function setupPet() {
       pending = pending.then(() => apply(payload)).catch(console.error);
     });
   } finally {
-    await pet.show();
+    await invoke("pet_ready");
   }
 }

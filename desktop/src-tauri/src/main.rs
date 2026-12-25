@@ -1,16 +1,30 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, AppHandle, Emitter, Manager, WindowEvent};
+use tauri::{
+    menu::{MenuBuilder, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, WindowEvent,
+};
 
 mod chat;
 mod inbox;
+mod settings;
 mod tasks;
 use tasks::{run_task, task_history, Tasks};
 
 #[tauri::command]
-async fn show_status(app: AppHandle, inbox: Option<bool>) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("status") {
-        let _ = window.emit_to("status", "open-inbox", inbox.unwrap_or(false));
+async fn show_status(app: AppHandle, page: String) -> Result<(), String> {
+    let label = match page.as_str() {
+        "settings" => "settings",
+        "status" | "chat" | "inbox" => "status",
+        _ => return Err("未知页面".into()),
+    };
+    if let Some(window) = app.get_webview_window(label) {
+        if label == "status" {
+            window
+                .emit_to(label, "navigate", &page)
+                .map_err(|e| e.to_string())?;
+        }
         return window
             .unminimize()
             .and_then(|_| window.show())
@@ -22,20 +36,46 @@ async fn show_status(app: AppHandle, inbox: Option<bool>) -> Result<(), String> 
         .app
         .windows
         .iter()
-        .find(|w| w.label == "status")
-        .ok_or("找不到状态窗口配置")?
+        .find(|w| w.label == label)
+        .ok_or("找不到窗口配置")?
         .clone();
-    if inbox == Some(true) {
-        config.url = tauri::WebviewUrl::App("index.html#inbox".into());
-    }
+    config.url = tauri::WebviewUrl::App(format!("index.html#{page}").into());
     tauri::WebviewWindowBuilder::from_config(&app, &config)
         .and_then(|builder| builder.build())
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
+fn open(app: &AppHandle, page: &str) {
+    let handle = app.clone();
+    let page = page.to_owned();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = show_status(handle, page).await {
+            eprintln!("{e}");
+        }
+    });
+}
+
+struct Visibility(MenuItem<tauri::Wry>);
+fn set_visible(app: &AppHandle, visible: bool) -> tauri::Result<()> {
+    if let Some(pet) = app.get_webview_window("pet") {
+        if visible {
+            pet.show()?
+        } else {
+            pet.hide()?
+        }
+        app.state::<Visibility>().0.set_text(if visible {
+            "隐藏小跃"
+        } else {
+            "显示小跃"
+        })?;
+    }
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(Tasks::default())
         .manage(chat::Chat::default())
         .invoke_handler(tauri::generate_handler![
@@ -43,6 +83,13 @@ fn main() {
             chat::decide,
             chat::chat,
             chat::stop_chat,
+            chat::connection,
+            settings::preferences,
+            settings::configure,
+            settings::pet_ready,
+            settings::reset_position,
+            tasks::cli_version,
+            tasks::check_update,
             show_status,
             run_task,
             inbox::monitor_ready,
@@ -52,55 +99,50 @@ fn main() {
         ])
         .setup(|app| {
             inbox::start(app.handle())?;
-            let pet = app.get_webview_window("pet").unwrap();
+            settings::start(app.handle())?;
+            let toggle = MenuItem::with_id(app, "toggle", "显示小跃", true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
+                .text("chat", "AI 对话")
                 .text("status", "任务中心")
                 .text("inbox", "消息中心")
-                .text("show", "显示小跃并恢复交互")
-                .text("normal", "桌宠模式")
-                .text("compact", "悬浮球模式")
-                .text("reset", "移回屏幕中央")
-                .text("pass", "鼠标穿透")
-                .text("hide", "隐藏小跃")
                 .separator()
-                .text("exit", "退出助手")
+                .item(&toggle)
+                .text("settings", "设置")
+                .separator()
+                .text("exit", "退出")
                 .build()?;
+            app.manage(Visibility(toggle));
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("小跃 · Engineer CLI")
                 .menu(&menu)
-                .on_menu_event(move |app, event| {
-                    let result = match event.id().as_ref() {
-                        "status" | "inbox" => {
-                            let open = event.id().as_ref() == "inbox";
-                            let handle = app.clone();
-                            tauri::async_runtime::spawn(async move {
-                                if let Err(e) = show_status(handle, Some(open)).await {
-                                    eprintln!("{e}");
-                                }
-                            });
-                            return;
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if matches!(
+                        event,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
                         }
-                        "show" => pet.set_ignore_cursor_events(false).and_then(|_| pet.show()),
-                        "normal" | "compact" => pet
-                            .emit_to("pet", "pet-mode", event.id().as_ref() == "compact")
-                            .and_then(|_| pet.set_ignore_cursor_events(false))
-                            .and_then(|_| pet.show()),
-                        "reset" => pet
-                            .center()
-                            .and_then(|_| pet.set_ignore_cursor_events(false))
-                            .and_then(|_| pet.show()),
-                        "pass" => pet.set_ignore_cursor_events(true),
-                        "hide" => pet.hide(),
-                        "exit" => {
-                            app.state::<chat::Chat>().cancel();
-                            return app.exit(0);
-                        }
-                        _ => return,
-                    };
-                    if let Err(e) = result {
-                        eprintln!("{e}");
+                    ) {
+                        open(tray.app_handle(), "chat");
                     }
+                })
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    page @ ("chat" | "status" | "inbox" | "settings") => open(app, page),
+                    "toggle" => {
+                        if let Some(pet) = app.get_webview_window("pet") {
+                            if let Err(e) = pet.is_visible().and_then(|v| set_visible(app, !v)) {
+                                eprintln!("{e}");
+                            }
+                        }
+                    }
+                    "exit" => {
+                        app.state::<chat::Chat>().cancel();
+                        app.exit(0)
+                    }
+                    _ => {}
                 })
                 .build(app)?;
             Ok(())
@@ -110,11 +152,10 @@ fn main() {
                 window.state::<chat::Chat>().cancel();
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() != "pet" {
-                    return;
+                if window.label() == "pet" {
+                    api.prevent_close();
+                    let _ = set_visible(window.app_handle(), false);
                 }
-                api.prevent_close();
-                let _ = window.hide();
             }
         })
         .run(tauri::generate_context!())

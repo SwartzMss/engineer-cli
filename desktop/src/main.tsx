@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setupPet } from "./petWindow";
 import "./style.css";
 
+import { Settings } from "./Settings";
 import { TaskCenter } from "./TaskCenter";
 
 const badges = { idle: "", sleep: "zᶻ", working: "↻", success: "✓", error: "!" };
@@ -53,7 +54,7 @@ function Pet() {
   const start = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
   return (
-    <button className={"pet " + activity} title={notice || "小跃 · 点击打开任务中心，拖动可移动"}
+    <button className={"pet " + activity} title={notice || "小跃 · 点击打开 AI 对话，拖动可移动"}
       onPointerDown={event => {
         if (event.button !== 0) return;
         dragged.current = false;
@@ -71,7 +72,7 @@ function Pet() {
       onLostPointerCapture={() => { start.current = null; }}
       onClick={event => {
         if (event.detail === 0 || !dragged.current) {
-          void invoke("show_status", { inbox: !!notice });
+          void invoke("show_status", { page: notice && (event.target as HTMLElement).closest(".notice") ? "inbox" : "chat" });
           setNotice("");
         }
       }}>
@@ -83,5 +84,5 @@ function Pet() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  ["#status", "#inbox"].includes(location.hash) ? <TaskCenter /> : <Pet />
+  location.hash === "#settings" ? <Settings /> : getCurrentWindow().label === "status" ? <TaskCenter /> : <Pet />
 );

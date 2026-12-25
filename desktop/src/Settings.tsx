@@ -1,0 +1,147 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { load } from "./petWindow";
+import "./settings.css";
+
+const pages = [
+  ["常规", "M4 7h4m4 0h8M4 17h8m4 0h4M8 4v6m8 4v6"],
+  ["AI 对话", "M4 4h16v13H9l-5 4zM8 9h8m-8 4h4"],
+  ["消息通知", "M5 11a7 7 0 1 1 14 0v3l2 3H3l2-3zM10 20q2 2 4 0"],
+  ["关于", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5"],
+] as const;
+type Preferences = {
+  version: string; autostart: boolean | null; startupVisible: boolean;
+  compact: boolean | null; top: boolean; pass: boolean; agent: string;
+};
+type Agent = {name:string; available:boolean};
+type Monitor = {quiet:boolean; enabled:boolean};
+type Connection = {agent?:string; status:"idle"|"connected"|"busy"};
+
+function Row({title, hint, children}: {title:string; hint?:string; children:ReactNode}) {
+  return <div className="option"><div><strong>{title}</strong>{hint && <small>{hint}</small>}</div>{children}</div>;
+}
+function Switch({title, hint, value, onChange}: {title:string;hint?:string;value:boolean|null;onChange:()=>void}) {
+  return <Row title={title} hint={hint}><button className="switch" role="switch" aria-label={title}
+    aria-checked={!!value} disabled={value === null} onClick={onChange} /></Row>;
+}
+
+export function Settings() {
+  const [page, setPage] = useState(0);
+  const [prefs, setPrefs] = useState<Preferences>();
+  const [monitor, setMonitor] = useState<Monitor>();
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [connection, setConnection] = useState<Connection>();
+  const [cli, setCli] = useState("");
+  const [update, setUpdate] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    void Promise.all([invoke<Preferences>("preferences"), invoke<Monitor>("inbox_state"), invoke<Agent[]>("agents")])
+      .then(([saved, box, list]) => {
+        setPrefs({...saved, compact:saved.compact ?? load().compact});
+        setMonitor(box);
+        setAgents(list);
+      }).catch(e => setError(String(e)));
+  }, []);
+
+  useEffect(() => {
+    if (page === 3 && !cli) void invoke<string>("cli_version").then(setCli).catch(e=>setCli(String(e)));
+    if (page !== 1) return;
+    function refresh() { void invoke<Connection>("connection").then(setConnection).catch(e=>setError(String(e))); }
+    refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => window.clearInterval(timer);
+  }, [page,cli]);
+
+  async function perform(action:()=>Promise<void>) {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try { await action(); } catch (e) { setError(String(e)); }
+    finally { setSaving(false); }
+  }
+  function change(key:keyof Preferences, value:string|boolean) {
+    void perform(async () => {
+      await invoke("configure",{key,value});
+      setPrefs(p => p && {...p,[key]:value});
+    });
+  }
+  function notify(action:"toggle"|"quiet") {
+    void perform(async () => setMonitor(await invoke<Monitor>("inbox_action",{action})));
+  }
+  function check() {
+    void perform(async () => {
+      setUpdate("正在检查…");
+      try {
+        const result = await invoke<{latest:string;available:boolean}>("check_update");
+        setUpdate(result.available ? "可更新到 "+result.latest : "已是最新版本");
+      } catch (e) { setUpdate(String(e)); }
+    });
+  }
+
+  return <div className="settings">
+    <aside>
+      <div className="brand"><img src={new URL("./pet.svg", import.meta.url).href} alt=""/>小跃</div>
+      <div className="pages" aria-label="设置分类">{pages.map(([name,path],index)=>
+        <button key={name} aria-current={page === index ? "page" : undefined}
+          onClick={()=>setPage(index)}><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+            <path d={path} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>{name}</button>)}</div>
+      {prefs && <small className="version">小跃 v{prefs.version}</small>}
+    </aside>
+    <div className="options">
+      <div className="sectionTitle"><h1>{pages[page][0]}</h1><small role="status">{saving ? "处理中…" : "更改自动保存"}</small></div>
+      {error && <p role="alert">{error}</p>}
+      {prefs && monitor && <fieldset disabled={saving}>
+        {page === 0 && <>
+          <h2>启动</h2>
+          <div className="panel">
+            <Switch title="开机自启动" hint={prefs.autostart === null ? "无法读取系统启动项" : "登录 Windows 后运行小跃"} value={prefs.autostart} onChange={()=>change("autostart",!prefs.autostart)} />
+            <Switch title="启动时显示小跃" hint="关闭后仅显示系统托盘图标" value={prefs.startupVisible} onChange={()=>change("startupVisible",!prefs.startupVisible)} />
+          </div>
+          <h2>外观与交互</h2>
+          <div className="panel">
+            <Row title="显示模式"><div className="modes" role="group" aria-label="显示模式">
+              {["桌宠","悬浮球"].map((label,i)=><button key={label} aria-pressed={!!prefs.compact === !!i} onClick={()=>change("compact",!!i)}>{label}</button>)}
+            </div></Row>
+            <Switch title="窗口置顶" value={prefs.top} onChange={()=>change("top",!prefs.top)} />
+            <Switch title="鼠标穿透" hint="点击会穿过小跃，可从托盘设置关闭" value={prefs.pass} onChange={()=>change("pass",!prefs.pass)} />
+            <Row title="重置位置"><button className="action" onClick={()=>void perform(()=>invoke("reset_position"))}>移回屏幕中央</button></Row>
+          </div>
+        </>}
+        {page === 1 && <>
+          <h2>本机客户端</h2>
+          <div className="panel">
+            <Row title="默认 CLI" hint="新对话生效，不打断当前会话">
+              <select aria-label="默认 CLI" value={prefs.agent} onChange={e=>change("agent",e.target.value)}>
+                {agents.map(a=><option key={a.name} disabled={!a.available} value={a.name}>{a.name}{!a.available && " · 未检测到"}</option>)}
+              </select>
+            </Row>
+            <Row title="ACP 连接" hint={connection?.agent || "发送消息时建立连接"}>
+              <span className="badge">{connection ? {idle:"未连接",connected:"已连接",busy:"对话中"}[connection.status] : "检测中"}</span>
+            </Row>
+          </div>
+          <p>小跃沿用所选 CLI 的登录状态、模型和工具权限。安装新的客户端后，请重启小跃。</p>
+        </>}
+        {page === 2 && <>
+          <h2>消息中心</h2>
+          <div className="panel">
+            <Switch title="定时检查" hint="每 15 分钟检查技能冲突和本机更新记录" value={monitor.enabled} onChange={()=>notify("toggle")} />
+            <Switch title="免打扰" hint="保留消息，不弹出桌宠气泡" value={monitor.quiet} onChange={()=>notify("quiet")} />
+          </div>
+          <p>开启后立即检查一次。隐藏小跃不会暂停检查。</p>
+        </>}
+        {page === 3 && <>
+          <h2>版本信息</h2>
+          <div className="panel">
+            <Row title="小跃"><span>v{prefs.version}</span></Row>
+            <Row title="engineer-cli"><span>{cli || "读取中…"}</span></Row>
+            <Row title="CLI 更新" hint="仅检查，不自动安装"><button className="action" onClick={check}>检查更新</button></Row>
+          </div>
+          <p role="status">{update}</p>
+        </>}
+      </fieldset>}
+    </div>
+  </div>;
+}

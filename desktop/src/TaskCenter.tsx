@@ -59,7 +59,7 @@ function Details({ item }: { item: RecordItem }) {
 }
 
 export function TaskCenter() {
-  const [chat, setChat] = useState(false);
+  const [chat, setChat] = useState(location.hash === "#chat");
   const [log, setLog] = useState<RecordItem[]>([]);
   const [selected, select] = useState<number>();
   const [pending, setPending] = useState<Task>();
@@ -92,15 +92,14 @@ export function TaskCenter() {
   }
 
   useEffect(() => {
-    // Reopening the window must not interrupt the chat view. Only an inbox request switches back.
-    const showTasks = getCurrentWindow().listen<boolean>("open-inbox", ({ payload }) => {
-      if (payload) setChat(false);
+    const showTasks = getCurrentWindow().listen<string>("navigate", ({ payload }) => {
+      setChat(payload === "chat");
     });
     const ready = getCurrentWindow().listen("task-finished", () => {
       if (!lock.current) void sync().catch(e => setError(String(e)));
     });
     void ready.then(sync).then(rows => {
-      if (!rows.length && location.hash !== "#inbox") void run("runtime");
+      if (!rows.length && location.hash === "#status") void run("runtime");
     }).catch(e => setError(String(e)));
     return () => { void showTasks.then(stop => stop()); void ready.then(stop => stop()); };
   }, []);

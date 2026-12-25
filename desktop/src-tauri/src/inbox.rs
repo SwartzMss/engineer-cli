@@ -181,6 +181,7 @@ pub fn inbox_action(
         }
         _ => return Err("未知消息操作".into()),
     }
+    let _ = app.emit_to("status", "inbox-changed", ());
     Ok(inbox.snapshot())
 }
 

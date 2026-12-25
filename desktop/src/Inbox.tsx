@@ -19,15 +19,15 @@ export function Inbox({ busy, query }: { busy: boolean; query: (task: Source) =>
       void invoke<Snapshot>("inbox_state").then(setBox).catch(e => setError(String(e)));
     }
     const changed = win.listen("inbox-changed", refresh);
-    const focus = win.listen<boolean>("open-inbox", ({ payload }) => {
-      setOpen(payload);
+    const focus = win.listen<string>("navigate", ({ payload }) => {
+      setOpen(payload === "inbox");
       window.scrollTo(0, 0);
     });
     void changed.then(refresh).catch(e => setError(String(e)));
     return () => { for (const ready of [changed, focus]) void ready.then(stop => stop()); };
   }, []);
 
-  async function change(action: "read" | "toggle" | "quiet") {
+  async function change(action: "read") {
     setSaving(true);
     setError("");
     try {
@@ -46,12 +46,7 @@ export function Inbox({ busy, query }: { busy: boolean; query: (task: Source) =>
     </button>
     {open && <div className="messages">
       <div className="controls">
-        <button disabled={saving} aria-pressed={box.enabled} onClick={() => change("toggle")}>
-          {box.enabled ? "停止定时检查" : "开启定时检查"}
-        </button>
-        <button disabled={saving} aria-pressed={box.quiet} onClick={() => change("quiet")}>
-          免打扰{box.quiet ? " · 开" : " · 关"}
-        </button>
+        <button onClick={() => void invoke("show_status", {page:"settings"}).catch(e=>setError(String(e)))}>设置</button>
         <button disabled={saving || !unread} onClick={() => change("read")}>全部已读</button>
       </div>
       <p>每 15 分钟读取 TRAE 技能和本机更新记录。免打扰时只收消息。</p>

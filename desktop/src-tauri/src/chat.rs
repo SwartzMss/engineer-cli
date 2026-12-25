@@ -131,12 +131,27 @@ struct Session {
 
 #[derive(Default)]
 struct Slot {
+    active: String,
     idle: Option<Session>,
     cancel: Option<(Arc<()>, oneshot::Sender<()>)>,
     approval: Option<(u32, oneshot::Sender<bool>)>,
 }
 #[derive(Default)]
 pub struct Chat(Mutex<Slot>);
+#[tauri::command]
+pub fn connection(state: State<'_, Chat>) -> Value {
+    let mut slot = state.0.lock().unwrap();
+    if slot.cancel.is_some() {
+        return json!({"status":"busy","agent":slot.active});
+    }
+    if let Some(session) = slot.idle.as_mut() {
+        if matches!(session._child.try_wait(), Ok(None)) {
+            return json!({"status":"connected","agent":session.agent});
+        }
+        slot.idle = None;
+    }
+    json!({"status":"idle"})
+}
 impl Chat {
     pub fn cancel(&self) {
         *self.0.lock().unwrap() = Slot::default();
@@ -442,6 +457,7 @@ pub async fn chat(
         if slot.cancel.is_some() {
             return Err("已有对话在生成".into());
         }
+        slot.active = agent.clone();
         slot.cancel = Some((token.clone(), tx));
         slot.idle.take().filter(|s| s.agent == agent)
     };

@@ -16,11 +16,14 @@ fn cli_entry() -> Result<PathBuf, String> {
         }
     }
     // npm's global Windows shim is a .cmd. Invoke its JS entry directly without a shell.
-    let prefix = std::env::var_os("npm_config_prefix")
+    // A login launch may not inherit the shortcut's npm prefix.
+    let prefixes = std::env::var_os("npm_config_prefix")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("npm")));
-    prefix.map(|p| p.join("node_modules/@swartzmss/engineer-cli/dist/cli.js"))
-        .filter(|p| p.is_file())
+        .into_iter()
+        .chain(std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("npm")));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    prefixes.chain(std::env::split_paths(&path).filter(|p|p.is_absolute() && p.join("engineer-cli.cmd").is_file()))
+        .map(|p|p.join("node_modules/@swartzmss/engineer-cli/dist/cli.js")).find(|p|p.is_file())
         .ok_or_else(|| "未找到 CLI。请运行 npm install -g @swartzmss/engineer-cli，开发时可在仓库根目录运行 npm run build。".into())
 }
 
@@ -78,9 +81,13 @@ async fn execute(task: &str, args: &[&str]) -> Result<Value, String> {
 }
 
 async fn invoke_cli(args: &[&str]) -> Result<Vec<u8>, String> {
+    let entry = cli_entry()?;
+    if args == ["system", "update"] && entry.ancestors().nth(2).is_some_and(|p| p.is_symlink()) {
+        return Err("当前为源码安装，请同步源码并重新构建。".into());
+    }
     let mut cmd = Command::new("node.exe");
     // Use the CLI's existing non-interactive path to skip post-command maintenance.
-    cmd.arg(cli_entry()?)
+    cmd.arg(entry)
         .arg("--json")
         .args(args)
         .env("CI", "1")
@@ -92,12 +99,48 @@ async fn invoke_cli(args: &[&str]) -> Result<Vec<u8>, String> {
         .map_err(|_| "执行超时，请重试。")?
         .map_err(|_| "无法启动 Node.js，请检查 PATH 并重启助手。")?;
     if !output.status.success() {
+        if args == ["system", "update"] {
+            let failed: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+            return Err(match failed["error"]["code"].as_str() {
+                Some("UPDATE_UNSUPPORTED_INSTALL") => "当前为源码安装，请同步源码并重新构建。",
+                Some("UPDATE_NPM_UNAVAILABLE") => "当前 Node 环境无法调用 npm，请检查 npm 安装。",
+                _ => "无法检查更新，请检查 npm 源和网络。",
+            }
+            .into());
+        }
         return Err(format!(
             "执行失败，请在终端运行 engineer-cli --json {}",
             args.join(" ")
         ));
     }
     Ok(output.stdout)
+}
+
+#[tauri::command]
+pub async fn cli_version() -> Result<String, String> {
+    let data = query("runtime").await?;
+    Ok(format!(
+        "v{}",
+        data["version"].as_str().ok_or("缺少版本信息")?
+    ))
+}
+
+#[tauri::command]
+pub async fn check_update(window: tauri::WebviewWindow) -> Result<Value, String> {
+    if window.label() != "settings" {
+        return Err("请打开设置窗口".into());
+    }
+    let _guard = CLI.lock().await;
+    let reply: Value = serde_json::from_slice(&invoke_cli(&["system", "update"]).await?)
+        .map_err(|_| "CLI 返回格式异常")?;
+    let data = &reply["data"];
+    if reply["status"] != "preview"
+        || !data["latestVersion"].is_string()
+        || !data["updateAvailable"].is_boolean()
+    {
+        return Err("无法读取版本信息".into());
+    }
+    Ok(json!({"latest":data["latestVersion"],"available":data["updateAvailable"]}))
 }
 
 #[derive(Default)]

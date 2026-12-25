@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import {getCurrentWindow} from "@tauri-apps/api/window";
 import "./chat.css";
 
 type Agent = { name: string; available: boolean };
@@ -17,7 +18,9 @@ function Message({ role, text, tools }: Entry) {
 
 export function Chat({ active }: { active: boolean }) {
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [agent, setAgent] = useState("TRAE CLI");
+  const [agent, setAgent] = useState("");
+  const defaultAgent = useRef("TRAE CLI");
+  const sessionStarted = useRef(false);
   const [rows, setRows] = useState<Entry[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("");
@@ -30,6 +33,17 @@ export function Chat({ active }: { active: boolean }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const busy = !!pending || resetting;
   const available = agents.some(a => a.name === agent && a.available);
+
+  useEffect(() => {
+    function apply(name: string) {
+      defaultAgent.current = name;
+      if (!sessionStarted.current) setAgent(name);
+    }
+    const listener = getCurrentWindow().listen<string>("default-agent", e => apply(e.payload));
+    void listener.then(() => invoke<{agent:string}>("preferences"))
+      .then(p => apply(p.agent)).catch(e=>setError(String(e)));
+    return () => {void listener.then(stop=>stop());};
+  }, []);
 
   useEffect(() => {
     if (!active) return;
@@ -45,6 +59,7 @@ export function Chat({ active }: { active: boolean }) {
     setResetting(true);
     try {
       await invoke("stop_chat");
+      sessionStarted.current = next !== defaultAgent.current;
       setAgent(next);
       setRows([]);
       setDraft("");
@@ -63,6 +78,7 @@ export function Chat({ active }: { active: boolean }) {
   async function submit() {
     const text = draft.trim();
     if (!text || busy || !available) return;
+    sessionStarted.current = true;
     setPending(text);
     setDraft("");
     setPartial("");
@@ -101,7 +117,7 @@ export function Chat({ active }: { active: boolean }) {
           </option>)}
         </select>
       </label>
-      <button disabled={busy} onClick={() => void reset(agent)}>新对话</button>
+      <button disabled={busy} onClick={() => void reset(defaultAgent.current)}>新对话</button>
     </div>
     <div className="thread" ref={feed} role="log" aria-label="对话消息">
       {!pending && !rows.length && <div className="welcome">
