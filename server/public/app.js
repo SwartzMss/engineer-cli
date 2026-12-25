@@ -1,5 +1,11 @@
 const $ = (id) => document.getElementById(id);
-let view = location.hash === "#growth" ? "growth" : "stats",
+const readView = () =>
+  location.hash === "#growth"
+    ? "growth"
+    : location.hash === "#feedback"
+      ? "feedback"
+      : "stats";
+let view = readView(),
   days = 30,
   metric = "active",
   demo = false,
@@ -7,6 +13,16 @@ let view = location.hash === "#growth" ? "growth" : "stats",
   sequence = 0;
 const fmt = (n) => n.toLocaleString("zh-CN");
 const ratio = (n, d) => (d ? ((100 * n) / d).toFixed(1) + "%" : "—");
+const categoryNames = {
+  repeated_retries: "参数/调用试错",
+  too_many_roundtrips: "多轮往返过多",
+  skill_ambiguity: "Skill 指引含糊",
+  output_bloat: "输出冗长",
+  missing_capability: "缺少能力",
+  slow_execution: "执行偏慢",
+  other: "其他",
+};
+const severityNames = { high: "高优", medium: "中", low: "低" };
 const icons = [
   "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M19 15q3 1 3 5",
   "m5 6 6 6-6 6M13 18h6",
@@ -30,23 +46,30 @@ function render() {
     trend[0].day + "  —  " + trend.at(-1).day + "  ·  UTC";
   $("badge").hidden = !data.demo;
   $("demo").textContent = data.demo ? "返回真实数据" : "查看示例";
-  $("notice").hidden = !!t.calls;
-  $("copy").hidden = false;
-  $("note").textContent = "所选时段暂无上报";
-  $("hint").textContent =
-    "在 CLI 开启统计后，升级成功或首次计数满 24 小时后的下一次使用会触发推送。";
   const growth = !!data.previous;
-  $("popular").hidden = $("distributions").hidden = growth;
+  const feedback = Array.isArray(data.recent);
+  const hasData = feedback ? !!t.reports : !!t.calls;
+  $("notice").hidden = hasData;
+  $("copy").hidden = growth;
+  $("copy").textContent = feedback ? "复制上报帮助" : "复制接入命令";
+  $("note").textContent = feedback ? "所选时段暂无优化建议" : "所选时段暂无上报";
+  $("hint").textContent = growth
+    ? "统计截止到前天。最近两天的上报可在使用概览中查看。"
+    : feedback
+      ? "完成任务复盘后，经用户确认运行 engineer-cli --yes feedback submit 即可汇总到这里。"
+      : "在 CLI 开启统计后，升级成功或首次计数满 24 小时后的下一次使用会触发推送。";
+  $("popular").hidden = $("distributions").hidden = growth || feedback;
   $("retention").hidden =
     $("growthTable").hidden =
     $("explain").hidden =
       !growth;
-  $("title").textContent = growth ? "增长分析" : "使用概览";
+  $("fbHotspotsSection").hidden = $("feedbackPanels").hidden = !feedback;
+  $("title").textContent = growth
+    ? "增长分析"
+    : feedback
+      ? "优化建议"
+      : "使用概览";
   document.title = $("title").textContent + " · engineer-cli";
-  $("hint").textContent = growth
-    ? "统计截止到前天。最近两天的上报可在使用概览中查看。"
-    : $("hint").textContent;
-  $("copy").hidden = growth;
   if (growth) renderGrowth();
   const cards = growth
     ? [
@@ -55,24 +78,36 @@ function render() {
         ["命令调用", fmt(t.calls), comparison("calls"), "#08997b"],
         ["累计环境", fmt(t.cumulative), comparison("cumulative"), "#d08024"],
       ]
-    : [
-        ["活跃环境", fmt(t.active), "所选时段内去重", "#6850dd"],
-        ["命令调用", fmt(t.calls), "包含预览和失败", "#337ee8"],
-        [
-          "执行成功率",
-          ratio(t.successes, t.successes + t.errors),
-          "不含预览",
-          "#08997b",
-        ],
-        ["失败调用", fmt(t.errors), "执行出错的次数", "#e45d67"],
-      ];
+    : feedback
+      ? [
+          ["优化建议", fmt(t.reports), "所选时段内累计", "#6850dd"],
+          ["反馈环境", fmt(t.environments), "所选时段内去重", "#337ee8"],
+          ["高优建议", fmt(t.high), "高影响优先级", "#e45d67"],
+          [
+            "CLI / Skill",
+            fmt(t.cli) + " / " + fmt(t.skill),
+            "命令与 Skill 占比",
+            "#08997b",
+          ],
+        ]
+      : [
+          ["活跃环境", fmt(t.active), "所选时段内去重", "#6850dd"],
+          ["命令调用", fmt(t.calls), "包含预览和失败", "#337ee8"],
+          [
+            "执行成功率",
+            ratio(t.successes, t.successes + t.errors),
+            "不含预览",
+            "#08997b",
+          ],
+          ["失败调用", fmt(t.errors), "执行出错的次数", "#e45d67"],
+        ];
   $("kpis").innerHTML = cards
     .map(
       ([label, value, caption, color], i) =>
         '<div class="card"><div class="label"><span class="icon" style="--ink:' +
         color +
         '">' +
-        icon(growth ? [0, 4, 1, 0][i] : i) +
+        icon(growth ? [0, 4, 1, 0][i] : feedback ? [4, 0, 3, 1][i] : i) +
         "</span>" +
         label +
         '</div><div class="num">' +
@@ -84,6 +119,10 @@ function render() {
     .join("");
   chart();
   if (growth) return;
+  if (feedback) {
+    renderFeedback();
+    return;
+  }
   ranking();
   distribution("platforms", data.platforms);
   distribution("versions", data.versions);
@@ -213,7 +252,10 @@ function chart() {
     'Z" fill="url(#fade)"/><path d="' +
     path +
     '" stroke="#7152ec" stroke-width="2.6"/>';
-  if (!data.total.calls && !Math.max(...values))
+  if (
+    !(Array.isArray(data.recent) ? data.total.reports : data.total.calls) &&
+    !Math.max(...values)
+  )
     markup += label((left + end) / 2, h / 2 - 5, "等待上报数据");
   svg.innerHTML = markup + '<g id="cursor"></g>';
   const name = {
@@ -221,6 +263,8 @@ function chart() {
     calls: "调用次数",
     added: "新增环境",
     cumulative: "累计环境",
+    reports: "建议条数",
+    high: "高优建议",
   }[metric];
   svg.setAttribute(
     "aria-label",
@@ -281,7 +325,11 @@ async function load() {
     demo = data?.demo ?? false;
     if (data) {
       days = data.trend.length;
-      view = data.previous ? "growth" : "stats";
+      view = data.previous
+        ? "growth"
+        : Array.isArray(data.recent)
+          ? "feedback"
+          : "stats";
       updateControls();
       chart();
     }
@@ -308,14 +356,30 @@ $("demo").onclick = () => {
 };
 $("refresh").onclick = load;
 $("copy").onclick = async () => {
-  const endpoint = data?.endpoint || (location.hostname === "127.0.0.1"
-    ? "http://127.0.0.1:8787/v1/usage" : "");
-  if (data?.endpointRequiresEnv) {
-    $("hint").textContent = "请将 ENGINEER_CLI_TELEMETRY_ENDPOINT 设为 " +
-      endpoint + "，再执行 engineer-cli --yes system telemetry enable";
+  const isFeedback = Array.isArray(data?.recent);
+  if (isFeedback) {
+    const command = "engineer-cli feedback submit --help";
+    try {
+      await navigator.clipboard.writeText(command);
+      $("copy").textContent = "已复制";
+      setTimeout(() => ($("copy").textContent = "复制上报帮助"), 2000);
+    } catch {
+      $("hint").textContent = command;
+    }
     return;
   }
-  const command = "engineer-cli --yes system telemetry enable" +
+  const endpoint =
+    data?.endpoint ||
+    (location.hostname === "127.0.0.1" ? "http://127.0.0.1:8787/v1/usage" : "");
+  if (data?.endpointRequiresEnv) {
+    $("hint").textContent =
+      "请将 ENGINEER_CLI_TELEMETRY_ENDPOINT 设为 " +
+      endpoint +
+      "，再执行 engineer-cli --yes system telemetry enable";
+    return;
+  }
+  const command =
+    "engineer-cli --yes system telemetry enable" +
     (endpoint ? " --endpoint " + endpoint : "");
   try {
     await navigator.clipboard.writeText(command);
@@ -410,8 +474,122 @@ function renderGrowth() {
       .join("") || '<tr><td colspan="5">暂无命令记录</td></tr>';
 }
 
+function renderFeedback() {
+  const hotspots = data.targets ?? [];
+  $("fbHotspots").innerHTML =
+    hotspots
+      .map(
+        (row, i) =>
+          '<div class="row"><div class="line"><div><span class="rank">' +
+          String(i + 1).padStart(2, "0") +
+          '</span><span class="tag' +
+          (row.target_type === "skill" ? " skill" : "") +
+          '">' +
+          escapeText(row.target_type.toUpperCase()) +
+          "</span> <code>" +
+          escapeText(row.target) +
+          '</code></div><b>' +
+          fmt(row.reports) +
+          (row.high ? "（高优 " + fmt(row.high) + "）" : "") +
+          '</b></div><div class="track"><div style="width:' +
+          (100 * row.reports) / hotspots[0].reports +
+          '%"></div></div></div>',
+      )
+      .join("") || empty("暂无热点摩擦记录");
+
+  const categories = data.categories ?? [];
+  if (!categories.length) {
+    $("fbCategories").innerHTML = empty("暂无分类数据");
+  } else {
+    const total = data.total.reports || 1;
+    let offset = 0;
+    const segments = categories.map((row, i) => {
+      const start = offset;
+      offset += (row.reports / total) * 100;
+      return colors[i % colors.length] + " " + start + "% " + offset + "%";
+    });
+    $("fbCategories").innerHTML =
+      '<div class="legend"><div class="ring" style="background:conic-gradient(' +
+      segments.join(",") +
+      ')"></div><div class="list">' +
+      categories
+        .map(
+          (row, i) =>
+            '<div class="line"><span><i class="dot" style="background:' +
+            colors[i % colors.length] +
+            '"></i>' +
+            escapeText(categoryNames[row.category] ?? row.category) +
+            "</span><b>" +
+            fmt(row.reports) +
+            '<span class="share">' +
+            ratio(row.reports, total) +
+            "</span></b></div>",
+        )
+        .join("") +
+      "</div></div>";
+  }
+
+  renderFeedbackItems();
+}
+
+function renderFeedbackItems() {
+  if (!data || !Array.isArray(data.recent)) return;
+  const targetFilter = $("fbTargetFilter").value;
+  const categoryFilter = $("fbCategoryFilter").value;
+  const rows = data.recent.filter(
+    (item) =>
+      (targetFilter === "all" || item.target_type === targetFilter) &&
+      (categoryFilter === "all" || item.category === categoryFilter),
+  );
+  $("fbItems").innerHTML = rows.length
+    ? '<div class="fb-list">' +
+      rows
+        .map((item) => {
+          const evidence = [];
+          if (item.commands?.length)
+            evidence.push("命令：" + item.commands.join(", "));
+          if (typeof item.retries === "number")
+            evidence.push("重试：" + item.retries + " 次");
+          if (item.error_codes?.length)
+            evidence.push("错误码：" + item.error_codes.join(", "));
+          return (
+            '<article class="fb-item"><div class="fb-meta"><div class="fb-tags"><span class="tag' +
+            (item.target_type === "skill" ? " skill" : "") +
+            '">' +
+            escapeText(item.target_type.toUpperCase()) +
+            "</span><code>" +
+            escapeText(item.target) +
+            '</code><span class="tag cat">' +
+            escapeText(categoryNames[item.category] ?? item.category) +
+            '</span><span class="tag sev-' +
+            escapeText(item.severity) +
+            '">' +
+            escapeText(severityNames[item.severity] ?? item.severity) +
+            '</span></div><span class="caption">' +
+            escapeText(item.day + " · v" + item.version + " · " + item.platform) +
+            '</span></div><div class="fb-summary">' +
+            escapeText(item.summary) +
+            '</div><div class="fb-suggestion">建议：' +
+            escapeText(item.suggestion) +
+            "</div>" +
+            (evidence.length
+              ? '<div class="fb-evidence">' +
+                evidence
+                  .map((part) => "<span>" + escapeText(part) + "</span>")
+                  .join("") +
+                "</div>"
+              : "") +
+            "</article>"
+          );
+        })
+        .join("") +
+      "</div>"
+    : empty("没有符合筛选条件的优化建议");
+}
+
 function updateControls() {
   const growth = view === "growth";
+  const feedback = view === "feedback";
   for (const button of $("views").children)
     button.setAttribute("aria-pressed", String(button.dataset.view === view));
   for (const button of $("period").children) {
@@ -421,24 +599,32 @@ function updateControls() {
       String(Number(button.dataset.days) === days),
     );
   }
-  if (!growth && ["added", "cumulative"].includes(metric)) metric = "active";
+  const allowedMetrics = feedback
+    ? ["reports", "high"]
+    : growth
+      ? ["added", "cumulative", "active", "calls"]
+      : ["active", "calls"];
+  if (!allowedMetrics.includes(metric)) metric = allowedMetrics[0];
   for (const button of $("metric").children) {
-    button.hidden =
-      !growth && ["added", "cumulative"].includes(button.dataset.key);
+    button.hidden = !allowedMetrics.includes(button.dataset.key);
     button.setAttribute("aria-pressed", String(button.dataset.key === metric));
   }
 }
 $("order").onchange = renderGrowth;
+$("fbTargetFilter").onchange = renderFeedbackItems;
+$("fbCategoryFilter").onchange = renderFeedbackItems;
 $("views").onclick = (event) => {
   if (event.target.dataset.view) location.hash = event.target.dataset.view;
 };
 window.onhashchange = () => {
-  view = location.hash === "#growth" ? "growth" : "stats";
+  view = readView();
   if (view === "growth" && days === 90) days = 30;
-  metric = view === "growth" ? "added" : "active";
+  metric =
+    view === "growth" ? "added" : view === "feedback" ? "reports" : "active";
   load();
 };
 if (view === "growth") metric = "added";
+if (view === "feedback") metric = "reports";
 new ResizeObserver(chart).observe($("plot"));
 setInterval(() => {
   if (!document.hidden && !demo) load();

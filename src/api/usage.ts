@@ -21,6 +21,10 @@ export const command = z.enum([
   "ppt theme",
   "ppt unpack",
   "ppt pack",
+  "feedback list",
+  "feedback submit",
+  "feedback sync",
+  "feedback remove",
 ]);
 
 export const count = z

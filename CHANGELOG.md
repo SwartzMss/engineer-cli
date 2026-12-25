@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增 `feedback` 命令域（`feedback submit / list / sync / remove`）、服务端 `POST /v1/feedback` 与只读看板「优化建议」视图（`#feedback` / `GET /feedback`），并在 `engineer-cli` Skill 中加入克制的任务后体验复盘指引（支持显式复盘和出现多次报错/绕路时的摩擦询问）。提交默认预览并内置密钥拦截与隐私提醒，确认后存本机并按需复用鉴权通道幂等上报，无需更改原有命令用法；升级时请先升级服务端再升级 CLI。
+
 - 小跃修复：AI 对话中点击桌宠或托盘“任务中心”不再跳回任务列表；单轮 5 分钟超时不再计入等待授权确认的时间；手动任务排在后台检查之后时，桌宠保持执行中标志直到出结果；桌宠位置恢复失败时消息中心仍会启动。无需调整配置。
 
 - 新增本地命令限流。默认每条业务命令在连续 60 秒内最多调用 10 次，可通过 `~/.engineer-cli/rate-limit.json` 配置域总量和子命令上限。脚本遇到 `RATE_LIMIT_EXCEEDED` 时请按 `error.details.retryAfterSeconds` 等待。
