@@ -50,11 +50,6 @@
   background:linear-gradient(var(--tint,#e2f9f2),white); border:1px solid #dfe9e7;
   border-radius:15px; font-size:13px; font-weight:600;
 }
-.costume.ninja { --tint:#f2ecff; }
-.costume.cat { --tint:#e7f2ff; }
-.costume.shiba { --tint:#fff1d9; }
-.costume.ghost { --tint:#f5edff; }
-.costume.dino { --tint:#e8f7da; }
 .settings .costume:hover:enabled { background:var(--tint,#def7ee); border-color:#89baaf; }
 .costume .character { width:clamp(52px,13vh,78px); }
 .settings .costume[aria-pressed=true] {

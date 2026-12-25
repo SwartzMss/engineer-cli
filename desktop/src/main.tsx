@@ -61,7 +61,7 @@ function Pet() {
   const dragged = useRef(false);
   const state = dragging ? "dragging" : thinking ? "thinking" : sleeping ? "sleep" : "idle";
   return (
-    <button className={"pet " + state} aria-label={characters[character].name} title={notice || characters[character].name + " · 点击打开 AI 对话，拖动可移动"}
+    <button className={"pet " + state + " " + character} aria-label={characters[character].name} title={notice || characters[character].name + " · 点击打开 AI 对话，拖动可移动"}
       onPointerDown={event => {
         if (event.button !== 0) return;
         dragged.current = false;
