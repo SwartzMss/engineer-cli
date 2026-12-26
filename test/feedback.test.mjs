@@ -47,17 +47,26 @@ async function setup(t) {
     return JSON.parse(result.stdout);
   }
 
+  const dir = join(home, ".engineer-cli");
+  const file = join(dir, "feedback.json");
+
+  // Rate limiting can create the shared directory even for read-only commands.
+  async function assertNoFeedbackState() {
+    await assert.rejects(stat(file), { code: "ENOENT" });
+    await assert.rejects(stat(join(dir, "feedback-auth.json")), { code: "ENOENT" });
+  }
+
   return {
     home,
-    dir: join(home, ".engineer-cli"),
-    file: join(home, ".engineer-cli", "feedback.json"),
+    file,
+    assertNoFeedbackState,
     runSync,
     runAsync,
   };
 }
 
 test("feedback supports preview, --dry-run, --stdin, local-only storage, filtering, and removal", async (t) => {
-  const { dir, file, runSync } = await setup(t);
+  const { assertNoFeedbackState, file, runSync } = await setup(t);
 
   const initial = runSync(["feedback", "list"]);
   assert.equal(initial.status, "success");
@@ -84,13 +93,13 @@ test("feedback supports preview, --dry-run, --stdin, local-only storage, filteri
   assert.equal(preview.data.entry.severity, "high");
   assert.equal(preview.data.entry.retries, 3);
   assert.deepEqual(preview.data.privacy.warnings, []);
-  await assert.rejects(stat(dir), { code: "ENOENT" });
+  await assertNoFeedbackState();
 
   const dryRun = runSync(["--yes", "--dry-run", "feedback", "submit", "--stdin"], {
     input: stdinPayload,
   });
   assert.equal(dryRun.status, "preview");
-  await assert.rejects(stat(dir), { code: "ENOENT" });
+  await assertNoFeedbackState();
 
   const committed = runSync(["--yes", "feedback", "submit", "--stdin"], {
     input: stdinPayload,
@@ -121,7 +130,7 @@ test("feedback supports preview, --dry-run, --stdin, local-only storage, filteri
 });
 
 test("feedback blocks secret leaks, warns on local paths/emails, and validates endpoints", async (t) => {
-  const { dir, runSync } = await setup(t);
+  const { assertNoFeedbackState, runSync } = await setup(t);
 
   const blocked = runSync(
     [
@@ -142,7 +151,7 @@ test("feedback blocks secret leaks, warns on local paths/emails, and validates e
     { exitCode: 2 },
   );
   assert.equal(blocked.error.code, "FEEDBACK_SENSITIVE_CONTENT");
-  await assert.rejects(stat(dir), { code: "ENOENT" });
+  await assertNoFeedbackState();
 
   const warned = runSync([
     "feedback",
@@ -280,13 +289,21 @@ test(
     const { receiver } = await import("../server-dist/server/receiver.js");
     const { dashboard } = await import("../server-dist/server/dashboard.js");
     const dir = await mkdtemp(join(tmpdir(), "feedback-server-test-"));
-    t.after(() => rm(dir, { recursive: true, force: true }));
+    let readDb, dash;
     const dbFile = join(dir, "usage.sqlite");
     const recv = receiver(dbFile, "s".repeat(48));
     await new Promise((resolve) => recv.listen(0, "127.0.0.1", resolve));
-    t.after(() => {
-      recv.close();
-      recv.closeAllConnections();
+    // Windows requires both SQLite handles to be closed before unlinking the file.
+    t.after(async () => {
+      for (const server of [dash, recv]) {
+        if (!server) continue;
+        await new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        });
+      }
+      readDb?.close();
+      await rm(dir, { recursive: true, force: true });
     });
     const base = "http://127.0.0.1:" + recv.address().port;
 
@@ -332,8 +349,7 @@ test(
     assert.equal(submitted.data.endpoint, base + "/v1/feedback");
 
     // Verify only 1 installation exists (telemetry credential reused).
-    const readDb = new DatabaseSync(dbFile, { readOnly: true });
-    t.after(() => readDb.close());
+    readDb = new DatabaseSync(dbFile, { readOnly: true });
     assert.equal(
       readDb.prepare("SELECT count(*) AS n FROM installations").get().n,
       1,
@@ -343,12 +359,8 @@ test(
       1,
     );
 
-    const dash = dashboard(readDb);
+    dash = dashboard(readDb);
     await new Promise((resolve) => dash.listen(0, "127.0.0.1", resolve));
-    t.after(() => {
-      dash.close();
-      dash.closeAllConnections();
-    });
     const dashUrl = "http://127.0.0.1:" + dash.address().port;
 
     for (const path of ["/feedback", "/feedback?days=7", "/feedback?demo=1"]) {
