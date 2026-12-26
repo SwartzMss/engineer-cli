@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ChatHistory, readTurns, type Conversation } from "./ChatHistory";
 import "./chat.css";
 
 type Agent = { name: string; available: boolean };
-type Answer = { text: string; tools: string[] };
+type Answer = { conversation:number|null; text: string; tools: string[] };
 type Approval = { id: number; title: string; input?: unknown; locations?: unknown };
 type Update = { text?: string; tool?: string; approval?: Approval };
 type Entry = { role: "user" | "assistant"; text: string; tools?: string[] };
@@ -12,7 +13,6 @@ type Entry = { role: "user" | "assistant"; text: string; tools?: string[] };
 const icons = {
   terminal: "M4 6l6 6-6 6M12 18h8",
   bell: "M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 21h4",
-  plus: "M5 12h14M12 5v14",
   send: "M12 20V4M5 11l7-7 7 7",
   stop: "M6 6h12v12H6z",
   skills: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6m-3-3h6",
@@ -37,6 +37,11 @@ export function Chat() {
   const [agent, setAgent] = useState("");
   const defaultAgent = useRef("TRAE CLI");
   const sessionStarted = useRef(false);
+  const [conversation,setConversation]=useState<number>();
+  const [drawer,setDrawer]=useState(false);
+  const [before,setBefore]=useState(0);
+  const [restoring,setRestoring]=useState(false);
+  const previousHeight=useRef(0);
   const [rows, setRows] = useState<Entry[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("");
@@ -66,8 +71,32 @@ export function Chat() {
   }, []);
 
   useEffect(() => {
-    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight-previousHeight.current;
+    previousHeight.current=0;
   }, [partial, pending, rows, tools, approval, error]);
+
+  async function load(c:Pick<Conversation,"id"|"agent">, cursor=0) {
+    if(!cursor && conversation===c.id){setDrawer(false);return;}
+    const turns=await readTurns(c.id,cursor);
+    const entries=turns.flatMap<Entry>(t=>[{role:"user",text:t.question},{role:"assistant",text:t.answer||"本轮已完成",tools:t.tools}]);
+    if(cursor){
+      previousHeight.current=feed.current?.scrollHeight??0;
+      setRows(old=>[...entries,...old]);
+    }else{
+      await invoke("stop_chat");
+      sessionStarted.current=true;
+      setConversation(c.id);setAgent(c.agent);setRows(entries);setRestoring(true);
+      setError("");setDrawer(false);
+    }
+    setBefore(turns.length===20?turns[0].id:0);
+  }
+  async function earlier(){
+    if(!conversation||busy)return;
+    setResetting(true);
+    try{await load({id:conversation,agent},before)}
+    catch(e){setError(String(e))}
+    finally{setResetting(false)}
+  }
 
   async function reset(next: string) {
     if (busy) return;
@@ -76,8 +105,8 @@ export function Chat() {
       await invoke("stop_chat");
       sessionStarted.current = next !== defaultAgent.current;
       setAgent(next);
-      setRows([]);
-      setDraft("");
+      setRows([]);setConversation(undefined);setBefore(0);setRestoring(false);
+      if(!restoring)setDraft("");
       setError("");
     } catch (e) { setError(String(e)); }
     finally { setResetting(false); }
@@ -108,11 +137,14 @@ export function Chat() {
       if (event.text) setPartial(previous => previous + event.text);
     };
     try {
-      const answer = await invoke<Answer>("chat", { agent, text, events });
-      setRows(old => [...old.slice(-38), { role: "user", text },
+      const answer = await invoke<Answer>("chat", { agent, text, events, conversation });
+      setConversation(answer.conversation??undefined);setRestoring(false);
+      if(!answer.conversation)setBefore(0);
+      if(!answer.conversation)setError("本轮未能保存，下一条消息将开始新会话。");
+      setRows(old => [...old, { role: "user", text },
         { role: "assistant", text: answer.text || "本轮已完成", tools: answer.tools }]);
     } catch (e) {
-      setError(String(e) + "。下次发送将开始新会话。");
+      setError(String(e));setRestoring(!!conversation);
       setDraft(text);
     } finally {
       live = false;
@@ -138,11 +170,13 @@ export function Chat() {
           </option>)}
         </select>
       </label>
+      <button disabled={busy} onClick={()=>setDrawer(true)}>历史记录</button>
       <button aria-label="消息中心" title="消息中心" onClick={() => void invoke("show_status", {page:"inbox"}).catch(e=>setError(String(e)))}>
         <Icon name="bell" />
       </button>
-      <button disabled={busy} onClick={() => void reset(defaultAgent.current)}><Icon name="plus" />新对话</button>
+      <button disabled={busy} onClick={() => void reset(defaultAgent.current)}>新对话</button>
     </header>
+    {drawer && <ChatHistory current={conversation} close={()=>setDrawer(false)} open={load} removed={()=>reset(defaultAgent.current)}/>}
     <div className="thread" ref={feed} role="log" aria-label="对话消息">
       {!pending && !rows.length && <div className="welcome">
         <img src={new URL("./pet.svg", import.meta.url).href} alt="" />
@@ -155,7 +189,9 @@ export function Chat() {
           </div>}
         </> : !!agents.length && agent && <p>请安装并登录客户端，或切换到其他客户端。</p>}
       </div>}
+      {!!before && <button className="earlier" disabled={busy} onClick={()=>void earlier()}>查看更早消息</button>}
       {rows.map((row, i) => <Message key={i} {...row} />)}
+      {restoring && !pending && <p className="restoreNote">{available?"发送时将尝试恢复原会话":"未检测到原客户端，当前仅可查看"}</p>}
       {pending && <>
         <Message role="user" text={pending} />
         <Message role="assistant" tools={tools} text={partial || (approval ? "等待确认" : "正在处理…")} />

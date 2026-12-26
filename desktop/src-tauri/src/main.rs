@@ -112,6 +112,7 @@ fn main() {
             chat::agents,
             chat::decide,
             chat::chat,
+            chat::history::chat_history,
             chat::stop_chat,
             settings::preferences,
             settings::configure,

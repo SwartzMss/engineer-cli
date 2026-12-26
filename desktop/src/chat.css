@@ -84,3 +84,20 @@ main.chat {
   .chat textarea { height:36px; }
   .chat .composer { margin-bottom:10px; }
 }
+.chat .history { position:fixed; inset:0 auto 0 0; width:min(365px,94vw); height:100%; max-height:none; margin:0; padding:0; border:0; color:inherit; background:white; }
+.history::backdrop { background:#16353d40; }
+.drawer { display:flex; flex-direction:column; padding:14px 16px; height:100%; }
+.drawer .bar:first-child { border-bottom:1px solid #edf2f2; padding-bottom:10px; }
+.drawer .past { flex:1; overflow:auto; scrollbar-width:thin; }
+.past h2,.past p,.restoreNote { color:#58737a; font-size:13px; margin:18px 6px 8px; }
+.saved { display:flex; align-items:center; border-radius:10px; margin:4px 0; }
+.saved[aria-current=true] { background:#e4f5f0; }
+.chat .saved button { padding:9px 6px; font-size:12px; color:#486970; }
+.chat .saved .subject { flex:1; min-width:0; align-items:flex-start; flex-direction:column; font-size:14px; color:#183644; }
+.subject span,.subject small { max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.drawer form,.drawer > .bar:last-child { padding-top:10px; border-top:1px solid #edf2f2; }
+.drawer input { width:100%; font:inherit; padding:9px; border:1px solid #bfd5d1; border-radius:9px; margin-bottom:10px; }
+.chat .danger { color:#a0362d; }
+.chat .earlier { color:var(--teal); margin:0 auto 10px; }
+.restoreNote { text-align:center; }
+@media(max-width:435px){.chat .toolbar {padding-inline:8px;gap:2px;} .toolbar select {max-width:34vw;} .toolbar label svg {display:none;} }
