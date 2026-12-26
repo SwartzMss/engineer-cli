@@ -141,3 +141,24 @@ fn due_reminder_reaches_quiet_inbox_with_history_link() {
     assert_eq!(msgs[0]["text"], "提醒喝水");
     assert_eq!(msgs[0]["run"], history(&db, id, 0).unwrap()[0]["id"]);
 }
+
+#[test]
+fn only_reminders_and_ai_are_creatable_but_existing_checks_keep_their_schedule_controls() {
+    let db = db();
+    let check = json!(Spec::builtin("skills"));
+    assert!(modify(&db, "save", 0, check.clone(), 100).is_err());
+    let reminder = add(&db, "reminder", false);
+    assert!(modify(&db, "save", reminder, check.clone(), 100).is_err());
+    db.execute("INSERT INTO tasks(spec) VALUES(?)", [check.to_string()])
+        .unwrap();
+    let legacy = db.last_insert_rowid();
+    for id in [1, legacy] {
+        let mut edited = check.clone();
+        edited["minutes"] = json!(30);
+        modify(&db, "save", id, edited, 100).unwrap();
+        assert!(modify(&db, "save", id, json!(Spec::builtin("updates")), 100).is_err());
+        modify(&db, "enable", id, Value::Null, 100).unwrap();
+        modify(&db, "pause", id, Value::Null, 110).unwrap();
+    }
+    modify(&db, "delete", legacy, Value::Null, 120).unwrap();
+}

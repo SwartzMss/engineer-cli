@@ -3,13 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./automation.css";
 
-const kinds = { reminder:"定时提醒", cli:"CLI 查询", ai:"AI 自动化" };
+const kinds = { reminder:"提醒", ai:"AI 任务" };
 const queries = { runtime:"本机环境", skills:"TRAE 技能状态", updates:"CLI 自动更新记录" };
 const schedules = { interval:"按间隔", daily:"每天", workdays:"工作日", weekly:"每周" };
 const policies = { always:"每次执行后", change:"首次及结果变化时", failure:"仅执行失败时", issues:"仅发现新异常或可用更新时" };
 const statuses = { running:"执行中", waiting:"待授权", success:"已完成", failed:"执行失败", stopped:"已停止", interrupted:"已中断", skipped:"已跳过" };
 type Spec = {
-  name:string; kind:keyof typeof kinds; content:string; schedule:keyof typeof schedules;
+  name:string; kind:keyof typeof kinds|"cli"; content:string; schedule:keyof typeof schedules;
   minutes:number; time:string; weekday:number; catchUp:boolean; notify:keyof typeof policies;
 };
 type Task = { id:number; spec:Spec; builtin:boolean; due:number|null; started:number|null; run:number|null; status:keyof typeof statuses|null };
@@ -35,15 +35,13 @@ function Editor({task,save,back,busy}:{task?:Task;save:(s:Spec)=>void;back:()=>v
   const issues=s.kind==="cli" && s.content!=="runtime";
   return <form onSubmit={e=>{e.preventDefault();save({...s,minutes:s.schedule==="interval"?s.minutes:empty.minutes,time:s.schedule==="interval"?empty.time:s.time,name:s.name.trim(),content:s.content.trim()})}}>
     <fieldset disabled={busy}>
-      <div className="aChoices">{(Object.keys(kinds) as Spec["kind"][]).map(k=>
-        <button type="button" key={k} disabled={task?.builtin} aria-pressed={s.kind===k}
-          onClick={()=>s.kind!==k && update({kind:k,content:k==="cli"?"runtime":"",notify:"always"})}>
-          {kinds[k]}</button>)}</div>
+      {s.kind!=="cli" && <div className="aChoices" role="group" aria-label="任务类型">{(Object.keys(kinds) as (keyof typeof kinds)[]).map(k=>
+        <button type="button" key={k} aria-pressed={s.kind===k}
+          onClick={()=>s.kind!==k && update({kind:k,content:"",notify:"always"})}>
+          {kinds[k]}</button>)}</div>}
       <label>名称<input required maxLength={60} placeholder="给这条自动化起个名字" value={s.name} onChange={e=>update({name:e.target.value})}/></label>
-      {s.kind==="cli" ? <label>只读查询<select disabled={task?.builtin} value={s.content}
-        onChange={e=>update({content:e.target.value,notify:"change"})}>
-        {Object.entries(queries).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label> :
-        <label>{s.kind==="ai"?"任务描述 · TRAE CLI":"提醒内容"}
+      {s.kind==="cli" ? <p className="hint">检查项：{queries[s.content as keyof typeof queries]}</p> :
+        <label>{s.kind==="ai"?"任务描述":"提醒内容"}
           <textarea rows={3} required maxLength={s.kind==="ai"?12000:2000} value={s.content}
           placeholder={s.kind==="ai"?"例如，整理今天的工作摘要，列出需要跟进的事项":"例如，起身活动一下，喝杯水"}
           onChange={e=>update({content:e.target.value})}/></label>}
@@ -158,7 +156,7 @@ export function Automation({target}:{target:{name:string}}) {
         return <article className="aCard" key={t.id}>
           <div className="aLine">
             <div className="aName"><strong>{t.spec.name}</strong>{t.builtin && <small>内置</small>}
-              <p>{kinds[t.spec.kind]}　·　{frequency(t.spec)}　·　{t.due?"下次 "+stamp(t.due):"已暂停"}</p>
+              <p>{t.spec.kind!=="cli" && kinds[t.spec.kind]+"　·　"}{frequency(t.spec)}　·　{t.due?"下次 "+stamp(t.due):"已暂停"}</p>
             </div>
             <button disabled={busy} role="switch" aria-label={t.spec.name} aria-checked={!!t.due}
               onClick={()=>void act(t.due?"pause":"enable",t.id)}/>

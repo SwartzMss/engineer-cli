@@ -99,6 +99,9 @@ pub(super) fn modify(
 ) -> Result<i64, String> {
     if id == 0 && action == "save" {
         let new = spec(&input.to_string())?;
+        if new.kind == "cli" {
+            return Err("只能新建提醒或 AI 任务".into());
+        }
         db.execute(
             "INSERT INTO tasks(spec,due) VALUES(?,?)",
             params![json!(new).to_string(), new.next(now)],
@@ -147,8 +150,10 @@ pub(super) fn modify(
         "save" => {
             let next = spec(&input.to_string())?;
             let old = spec(&raw)?;
-            if builtin && (next.kind != old.kind || next.content != old.content) {
-                return Err("内置查询不可替换".into());
+            if (builtin || old.kind == "cli" || next.kind == "cli")
+                && (next.kind != old.kind || next.content != old.content)
+            {
+                return Err("检查项不可替换".into());
             }
             db.execute(
                 "UPDATE tasks SET spec=?,due=?,last_key=NULL WHERE id=?",
