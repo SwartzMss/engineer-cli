@@ -5,12 +5,14 @@ import { load } from "./petWindow";
 import { Character, characters, ids, type CharacterId } from "./characters";
 import { petSide, type PetSize } from "./placement";
 import "./settings.css";
+import { Automation } from "./Automation";
 
 const pages = {
   general: ["常规", "M4 7h4m4 0h8M4 17h8m4 0h4M8 4v6m8 4v6"],
   wardrobe: ["角色装扮", "M8 4l-6 4 3 5 3-2v10h8V11l3 2 3-5-6-4a4 4 0 0 1-8 0Z"],
   ai: ["AI 对话", "M4 4h16v13H9l-5 4zM8 9h8m-8 4h4"],
   skills: ["技能管理", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
+  automation: ["自动化", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2"],
   notifications: ["消息通知", "M5 11a7 7 0 1 1 14 0v3l2 3H3l2-3zM10 20q2 2 4 0"],
   about: ["关于", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5"],
 } as const;
@@ -72,11 +74,13 @@ function Skills() {
 }
 
 function destination(name:string):Page {
+  if (/^run-\d+$/.test(name)) return "automation";
   return Object.hasOwn(pages, name) ? name as Page : "general";
 }
 
 export function Settings() {
-  const [page, setPage] = useState(() => destination(location.hash.slice(1)));
+  const [target, navigate] = useState(() => ({name:location.hash.slice(1)}));
+  const page = destination(target.name);
   const [prefs, setPrefs] = useState<Preferences>();
   const [monitor, setMonitor] = useState<Monitor>();
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -87,7 +91,7 @@ export function Settings() {
 
   useEffect(() => {
     const listener = getCurrentWindow().listen<string>("settings-page", ({payload}) => {
-      setPage(destination(payload));
+      navigate({name:payload});
       refresh(n=>n+1);
     });
     return () => { void listener.then(stop => stop()); };
@@ -133,12 +137,13 @@ export function Settings() {
       <div className="brand"><img src={new URL("./pet.svg", import.meta.url).href} alt=""/>小跃</div>
       <div className="pages" aria-label="设置分类">{(Object.keys(pages) as Page[]).map(key=>
         <button key={key} aria-current={page === key ? "page" : undefined}
-          onClick={()=>setPage(key)}><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+          onClick={()=>{if (key!==page) navigate({name:key})}}><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
             <path d={pages[key][1]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>{pages[key][0]}</button>)}</div>
       {prefs && <small className="version">小跃 v{prefs.version}</small>}
     </aside>
     <div className="options" key={page}>
+      {page === "automation" ? <Automation target={target} /> : <>
       <div className="sectionTitle"><h1>{pages[page][0]}</h1>{page === "skills" || page === "about"
         ? <button className="action" disabled={saving} onClick={()=>refresh(n=>n+1)}>刷新</button>
         : <small role="status">{saving ? "处理中…" : "更改自动保存"}</small>}</div>
@@ -193,10 +198,8 @@ export function Settings() {
         {page === "notifications" && <>
           <h2>消息中心</h2>
           <div className="panel">
-            <Row title="定时检查" hint="在自动化中管理技能冲突和更新记录检查"><button className="action" onClick={()=>void perform(()=>invoke("show_status",{page:"automation"}))}>管理自动化</button></Row>
             <Switch title="免打扰" hint="保留消息，不弹出桌宠气泡" value={monitor.quiet} onChange={()=>notify("quiet")} />
           </div>
-          <p>隐藏小跃后自动化仍会运行。退出小跃后停止调度。</p>
         </>}
         {page === "about" && <div className="about" key={revision}>
           <h2>本机环境</h2>
@@ -221,6 +224,7 @@ export function Settings() {
           {update && <p role="status">{update}</p>}
         </div>}
       </fieldset>}
+      </>}
     </div>
   </div>;
 }

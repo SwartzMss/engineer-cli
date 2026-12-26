@@ -14,13 +14,13 @@ mod settings;
 
 fn window_label(page: &str) -> Result<&str, String> {
     match page {
-        "notifications" | "skills" | "about" => Ok("settings"),
-        "settings" | "chat" | "inbox" | "automation" => Ok(page),
+        "notifications" | "skills" | "about" | "automation" => Ok("settings"),
+        "settings" | "chat" | "inbox" => Ok(page),
         name if name
             .strip_prefix("run-")
             .is_some_and(|n| n.parse::<u64>().is_ok()) =>
         {
-            Ok("automation")
+            Ok("settings")
         }
         _ => Err("未知页面".into()),
     }
@@ -32,15 +32,7 @@ async fn show_status(app: AppHandle, page: String) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(label) {
         if label != page {
             window
-                .emit_to(
-                    label,
-                    if label == "settings" {
-                        "settings-page"
-                    } else {
-                        "open-run"
-                    },
-                    &page,
-                )
+                .emit_to(label, "settings-page", &page)
                 .map_err(|e| e.to_string())?;
         }
         return window
@@ -140,7 +132,6 @@ fn main() {
             let toggle = MenuItem::with_id(app, "toggle", "显示小跃", true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
                 .text("chat", "AI 对话")
-                .text("automation", "自动化")
                 .text("inbox", "消息中心")
                 .separator()
                 .item(&toggle)
@@ -178,7 +169,7 @@ fn main() {
                     }
                 })
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    page @ ("chat" | "automation" | "inbox" | "settings") => open(app, page),
+                    page @ ("chat" | "inbox" | "settings") => open(app, page),
                     "toggle" => {
                         if let Some(pet) = app.get_webview_window("pet") {
                             if let Err(e) = pet.is_visible().and_then(|v| set_visible(app, !v)) {
@@ -220,16 +211,17 @@ mod tests {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let windows = config["app"]["windows"].as_array().unwrap();
-        for page in ["chat", "automation", "inbox", "settings"] {
+        for page in ["chat", "inbox", "settings"] {
             let label = window_label(page).unwrap();
             assert_eq!(label, page);
             let window = windows.iter().find(|w| w["label"] == label).unwrap();
             assert_eq!(window["create"], false);
         }
-        for page in ["notifications", "skills", "about"] {
+        for page in ["notifications", "skills", "about", "automation"] {
             assert_eq!(window_label(page).unwrap(), "settings");
         }
-        assert_eq!(window_label("run-12").unwrap(), "automation");
+        assert_eq!(window_label("run-12").unwrap(), "settings");
+        assert!(windows.iter().all(|w| w["label"] != "automation"));
         assert!(window_label("status").is_err());
         assert!(windows.iter().all(|w| w["label"] != "status"));
         assert!(window_label("pet").is_err());

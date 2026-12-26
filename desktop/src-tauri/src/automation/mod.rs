@@ -80,7 +80,7 @@ fn message(db: &Connection, run: i64, title: &str, body: &str, at: i64) -> rusql
 }
 
 fn changed(app: &AppHandle, title: Option<&str>) {
-    let _ = app.emit_to("automation", "automation-changed", ());
+    let _ = app.emit_to("settings", "automation-changed", ());
     if let Some(title) = title {
         let _ = app.emit_to("inbox", "inbox-changed", ());
         let quiet = app
@@ -132,8 +132,8 @@ pub fn automation_action(
     id: i64,
     input: Option<Value>,
 ) -> Result<Value, String> {
-    if window.label() != "automation" {
-        return Err("请打开自动化窗口".into());
+    if window.label() != "settings" {
+        return Err("请在设置中打开自动化".into());
     }
     let input = input.unwrap_or_default();
     if action == "run" {

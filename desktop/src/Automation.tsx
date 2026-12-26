@@ -29,16 +29,6 @@ function frequency(s:Spec) {
   if (s.schedule==="interval") return "每 "+s.minutes+" 分钟";
   return schedules[s.schedule]+(s.schedule==="weekly"?days[s.weekday-1]:"")+" "+s.time;
 }
-const paths = {
-  reminder:"M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 21h4",
-  cli:"M4 6l6 6-6 6M12 18h8",
-  ai:"M10 4q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9ZM19 2v6m-3-3h6",
-  clock:"M3 12a9 9 0 1 0 9-9H8M3 3v6h6M3 9l5-6m4 4v6l4 2",
-  play:"M6 4l13 8-13 8z", plus:"M5 12h14M12 5v14",
-};
-function Icon({name}:{name:keyof typeof paths}) {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;
-}
 function Editor({task,save,back,busy}:{task?:Task;save:(s:Spec)=>void;back:()=>void;busy:boolean}) {
   const [s,set] = useState(task?.spec??empty);
   const update=(patch:Partial<Spec>)=>set(old=>({...old,...patch}));
@@ -48,7 +38,7 @@ function Editor({task,save,back,busy}:{task?:Task;save:(s:Spec)=>void;back:()=>v
       <div className="aChoices">{(Object.keys(kinds) as Spec["kind"][]).map(k=>
         <button type="button" key={k} disabled={task?.builtin} aria-pressed={s.kind===k}
           onClick={()=>s.kind!==k && update({kind:k,content:k==="cli"?"runtime":"",notify:"always"})}>
-          <Icon name={k}/>{kinds[k]}</button>)}</div>
+          {kinds[k]}</button>)}</div>
       <label>名称<input required maxLength={60} placeholder="给这条自动化起个名字" value={s.name} onChange={e=>update({name:e.target.value})}/></label>
       {s.kind==="cli" ? <label>只读查询<select disabled={task?.builtin} value={s.content}
         onChange={e=>update({content:e.target.value,notify:"change"})}>
@@ -82,8 +72,8 @@ function initialView(hash:string):View {
   return /^run-\d+$/.test(hash)?{page:"detail",id:Number(hash.slice(4))}:{page:"list"};
 }
 
-export function Automation() {
-  const [view,go]=useState<View>(()=>initialView(location.hash.slice(1)));
+export function Automation({target}:{target:{name:string}}) {
+  const [view,go]=useState<View>(()=>initialView(target.name));
   const [tasks,setTasks]=useState<Task[]>([]);
   const [runs,setRuns]=useState<Run[]>([]);
   const [more,setMore]=useState(false);
@@ -94,8 +84,16 @@ export function Automation() {
   const [deleting,setDeleting]=useState<number>();
   const [refresh,reload]=useState(0);
   const [queued,setQueued]=useState<View>();
-  const current=useRef(view);
-  current.current=view;
+  const lastTarget=useRef(target);
+  const root=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(lastTarget.current===target)return;
+    lastTarget.current=target;
+    const next=initialView(target.name);
+    if(view.page==="edit")setQueued(next);
+    else {setError("");go(next);}
+  },[target,view.page]);
+  useEffect(()=>{root.current?.parentElement?.scrollTo(0,0)},[view]);
   const back=()=>{go({page:"list"});setError("");setDeleting(undefined)};
   const active=tasks.filter(t=>t.due!==null).length;
   const visible=tasks.filter(t=>!filter || (filter===1)===(t.due!==null));
@@ -104,16 +102,9 @@ export function Automation() {
 
   useEffect(()=>{
     const win=getCurrentWindow();
-    const listeners=[
-      win.listen("automation-changed",()=>reload(x=>x+1)),
-      win.listen<string>("open-run",({payload})=>{
-        const target=initialView(payload);
-        if(current.current.page==="edit")setQueued(target);
-        else {setError("");go(target);}
-      })
-    ];
+    const listener=win.listen("automation-changed",()=>reload(x=>x+1));
     const timer=setInterval(()=>reload(x=>x+1),15000);
-    return ()=>{clearInterval(timer);listeners.forEach(p=>void p.then(off=>off()))};
+    return ()=>{clearInterval(timer);void listener.then(off=>off())};
   },[]);
   useEffect(()=>{
     let live=true;
@@ -148,11 +139,11 @@ export function Automation() {
   }
   function history(task:Task){setError("");setRuns([]);setMore(true);go({page:"history",task})}
   function open(id:number){setError("");setDetail(undefined);go({page:"detail",id})}
-  return <main className="automation">
+  return <div ref={root} className="automation">
     <div className="aTop">
-      {view.page==="list"?<div className="aLogo"><Icon name="clock"/></div>:<button onClick={back}>← 全部</button>}
       <h1>{view.page==="list"?"自动化":view.page==="edit"?(view.task?"编辑自动化":"新建自动化"):view.page==="history"?view.task.spec.name:owner?.spec.name??"执行详情"}</h1>
-      {view.page==="list" && <button className="accent" onClick={()=>{setError("");go({page:"edit"})}}><Icon name="plus"/>新建自动化</button>}
+      {view.page!=="list" && <button className="action" onClick={back}>返回列表</button>}
+      {view.page==="list" && <button className="accent" onClick={()=>{setError("");go({page:"edit"})}}>新建自动化</button>}
       {owner && <button onClick={()=>history(owner)}>执行历史</button>}
     </div>
     {error && <p role="alert">{error}</p>}
@@ -166,7 +157,6 @@ export function Automation() {
         const running=t.status==="running" || t.status==="waiting";
         return <article className="aCard" key={t.id}>
           <div className="aLine">
-            <div className={"aIcon "+t.spec.kind}><Icon name={t.spec.kind}/></div>
             <div className="aName"><strong>{t.spec.name}</strong>{t.builtin && <small>内置</small>}
               <p>{kinds[t.spec.kind]}　·　{frequency(t.spec)}　·　{t.due?"下次 "+stamp(t.due):"已暂停"}</p>
             </div>
@@ -174,9 +164,9 @@ export function Automation() {
               onClick={()=>void act(t.due?"pause":"enable",t.id)}/>
           </div>
           <div className="aActions">
-            {t.run && t.status ? <button data-state={t.status} onClick={()=>open(t.run!)}>{statuses[t.status]} · {stamp(t.started!)} ›</button>:<small>尚未执行</small>}
+            {t.run && t.status ? <button data-state={t.status} onClick={()=>open(t.run!)}>{statuses[t.status]} · {stamp(t.started!)}</button>:<small>尚未执行</small>}
             {running ? <button disabled={busy} onClick={()=>void act("stop",t.run!)}>停止</button> :
-              <button disabled={busy} onClick={()=>void act("run",t.id)}><Icon name="play"/>立即执行</button>}
+              <button disabled={busy} onClick={()=>void act("run",t.id)}>立即执行</button>}
             <button onClick={()=>history(t)}>历史</button>
             <button disabled={running} onClick={()=>{setError("");go({page:"edit",task:t})}}>编辑</button>
             {!t.builtin && <button disabled={running} onClick={()=>setDeleting(t.id)}>删除</button>}
@@ -185,13 +175,13 @@ export function Automation() {
             <button className="danger" disabled={busy||running} onClick={()=>void act("delete",t.id)}>确认删除</button></footer>}
         </article>
       })}
-      <p className="hint">小跃运行时执行计划，退出后停止。工作日为周一至周五，使用本机时间。执行记录保留 30 天。</p>
+      <p className="hint">隐藏小跃后计划仍会运行，退出后停止。工作日为周一至周五，使用本机时间。执行记录保留 30 天。</p>
     </>}
     {view.page==="history" && <>
       {!runs.length && <p className="aEmpty">暂无执行记录</p>}
       {runs.map(r=><button key={r.id} className="aHistory" onClick={()=>open(r.id)}>
         <span data-state={r.status}>{statuses[r.status]}</span><time>{stamp(r.started)}</time>
-        {r.manual?"手动":"计划"}<span>{r.summary}</span>›</button>)}
+        {r.manual?"手动":"计划"}<span>{r.summary}</span></button>)}
       {runs.length>=30 && more && <button disabled={busy} onClick={()=>void act("history",view.task.id,runs.at(-1)?.id)}>加载更早记录</button>}
     </>}
     {run && <article className="aCard">
@@ -205,7 +195,7 @@ export function Automation() {
           onClick={()=>void act("decide",run.id,{id:run.approval!.id,allow})}>{allow?"仅允许这次":"拒绝"}</button>)}</footer>
       </>:<pre>{run.result || "正在执行…"}</pre>}
       {owner?.spec.kind==="cli" && owner.spec.content!=="runtime" &&
-        <button onClick={()=>void invoke("show_status",{page:owner.spec.content==="skills"?"skills":"about"})}>在设置中查看当前状态 ↗</button>}
+        <button onClick={()=>void invoke("show_status",{page:owner.spec.content==="skills"?"skills":"about"})}>查看当前状态</button>}
     </article>}
-  </main>;
+  </div>;
 }
