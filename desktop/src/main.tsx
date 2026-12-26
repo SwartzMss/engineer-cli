@@ -7,6 +7,7 @@ import "./style.css";
 import "./panels.css";
 
 import { Character, characters, type CharacterId } from "./characters";
+import { Automation } from "./Automation";
 import { Settings } from "./Settings";
 import { Chat } from "./Chat";
 import { Inbox } from "./Inbox";
@@ -97,6 +98,7 @@ function AssistantWindow() {
   if (label === "pet") return <Pet />;
   if (label === "settings") return <Settings />;
 
+  if (label === "automation") return <Automation />;
   if (label === "chat") return <Chat />;
   if (label !== "inbox") return null;
   return <main>

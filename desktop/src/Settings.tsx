@@ -20,7 +20,7 @@ type Preferences = {
   character: CharacterId; size: PetSize; compact: boolean | null; top: boolean; agent: string;
 };
 type Agent = {name:string; available:boolean};
-type Monitor = {quiet:boolean; enabled:boolean};
+type Monitor = {quiet:boolean};
 
 function Row({title, hint, children}: {title:string; hint?:string; children:ReactNode}) {
   return <div className="option"><div><strong>{title}</strong>{hint && <small>{hint}</small>}</div>{children}</div>;
@@ -115,7 +115,7 @@ export function Settings() {
       setPrefs(p => p && {...p,[key]:value});
     });
   }
-  function notify(action:"toggle"|"quiet") {
+  function notify(action:"quiet") {
     void perform(async () => setMonitor(await invoke<Monitor>("inbox_action",{action})));
   }
   function check() {
@@ -193,10 +193,10 @@ export function Settings() {
         {page === "notifications" && <>
           <h2>消息中心</h2>
           <div className="panel">
-            <Switch title="定时检查" hint="每 15 分钟检查技能冲突和本机更新记录" value={monitor.enabled} onChange={()=>notify("toggle")} />
+            <Row title="定时检查" hint="在自动化中管理技能冲突和更新记录检查"><button className="action" onClick={()=>void perform(()=>invoke("show_status",{page:"automation"}))}>管理自动化</button></Row>
             <Switch title="免打扰" hint="保留消息，不弹出桌宠气泡" value={monitor.quiet} onChange={()=>notify("quiet")} />
           </div>
-          <p>开启后立即检查一次。隐藏小跃不会暂停检查。</p>
+          <p>隐藏小跃后自动化仍会运行。退出小跃后停止调度。</p>
         </>}
         {page === "about" && <div className="about" key={revision}>
           <h2>本机环境</h2>
