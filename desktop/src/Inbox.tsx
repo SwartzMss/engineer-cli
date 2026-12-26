@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-type Source = "skills" | "updates";
-type Message = { id: number; task: Source; title: string; text: string; at: number; read: boolean };
+type Message = { id: number; run: number; title: string; text: string; at: number; read: boolean };
 type Snapshot = { messages: Message[] };
 
 export function Inbox() {
@@ -21,11 +20,11 @@ export function Inbox() {
     return () => { void changed.then(stop => stop()); };
   }, []);
 
-  async function change(task?: Source) {
+  async function change(run?: number) {
     setSaving(true);
     setError("");
     try {
-      if (task) await invoke("show_status", { page: task === "skills" ? "skills" : "about" });
+      if (run) await invoke("show_status", { page: "run-" + run });
       else setBox(await invoke<Snapshot>("inbox_action", { action: "read" }));
     } catch (e) {
       setError(String(e));
@@ -47,8 +46,8 @@ export function Inbox() {
       </div>}
       {error && <p role="alert">{error}</p>}
       <div className="feed">{box.messages.map(msg => <article key={msg.id}>
-        <button disabled={saving} onClick={() => void change(msg.task)}>
-          {msg.task === "skills" ? "查看技能" : "查看更新"}
+        <button disabled={saving} onClick={() => void change(msg.run)}>
+          查看详情
         </button>
         <b>{!msg.read && "● "}{msg.title}</b>
         <p>{msg.text}</p>

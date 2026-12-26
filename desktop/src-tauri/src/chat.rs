@@ -165,6 +165,10 @@ pub fn decide(
     allow: bool,
 ) -> Result<(), String> {
     check(&window)?;
+    answer(&state, id, allow)
+}
+
+pub fn answer(state: &Chat, id: u32, allow: bool) -> Result<(), String> {
     let mut slot = state.0.lock().unwrap();
     if slot.approval.as_ref().map(|p| p.0) != Some(id) {
         return Err("授权已失效".into());
@@ -420,6 +424,36 @@ impl Session {
             Some("max_tokens") => Err("已达到模型长度限制".into()),
             _ => Err("CLI 未完成本轮对话".into()),
         }
+    }
+}
+
+// A scheduled turn has its own process, job object and permission channel.
+pub async fn scheduled(
+    state: &Chat,
+    dir: &Path,
+    text: &str,
+    emit: Emit<'_>,
+) -> Result<String, String> {
+    let token = Arc::new(());
+    let (tx, _rx) = oneshot::channel();
+    state.0.lock().unwrap().cancel = Some((token.clone(), tx));
+    let budget = Budget::new(TURN_LIMIT);
+    let mut turn = Turn {
+        state,
+        token,
+        emit,
+        budget: &budget,
+        text: String::new(),
+        tools: vec![],
+    };
+    let work = async {
+        let mut session = Session::start("TRAE CLI", dir, &mut turn).await?;
+        session.prompt(text, &mut turn).await?;
+        Ok::<_, String>(turn.text.clone())
+    };
+    tokio::select! {
+        result=work=>result,
+        _=budget.expired()=>Err("AI 执行超时".into()),
     }
 }
 

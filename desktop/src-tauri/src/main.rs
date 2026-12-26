@@ -6,6 +6,7 @@ use tauri::{
     AppHandle, Emitter, Manager, WindowEvent,
 };
 
+mod automation;
 mod chat;
 mod cli;
 mod inbox;
@@ -13,8 +14,14 @@ mod settings;
 
 fn window_label(page: &str) -> Result<&str, String> {
     match page {
-        "notifications" | "skills" | "about" => Ok("settings"),
+        "notifications" | "skills" | "about" | "automation" => Ok("settings"),
         "settings" | "chat" | "inbox" => Ok(page),
+        name if name
+            .strip_prefix("run-")
+            .is_some_and(|n| n.parse::<u64>().is_ok()) =>
+        {
+            Ok("settings")
+        }
         _ => Err("未知页面".into()),
     }
 }
@@ -114,12 +121,13 @@ fn main() {
             cli::check_update,
             show_status,
             context_menu,
-            inbox::monitor_ready,
+            automation::monitor_ready,
+            automation::automation_action,
             inbox::inbox_state,
             inbox::inbox_action,
         ])
         .setup(|app| {
-            inbox::start(app.handle())?;
+            automation::start(app.handle())?;
             settings::start(app.handle())?;
             let toggle = MenuItem::with_id(app, "toggle", "显示小跃", true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
@@ -209,9 +217,11 @@ mod tests {
             let window = windows.iter().find(|w| w["label"] == label).unwrap();
             assert_eq!(window["create"], false);
         }
-        for page in ["notifications", "skills", "about"] {
+        for page in ["notifications", "skills", "about", "automation"] {
             assert_eq!(window_label(page).unwrap(), "settings");
         }
+        assert_eq!(window_label("run-12").unwrap(), "settings");
+        assert!(windows.iter().all(|w| w["label"] != "automation"));
         assert!(window_label("status").is_err());
         assert!(windows.iter().all(|w| w["label"] != "status"));
         assert!(window_label("pet").is_err());
