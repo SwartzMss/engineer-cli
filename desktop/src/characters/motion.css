@@ -1,0 +1,48 @@
+.character { display:block; width:90%; pointer-events:none; user-select:none; overflow:visible; }
+.character :is(.eyes,.seal,.ears,.tail,.scarf,.star,.flame) { transform-box:fill-box; transform-origin:center; }
+.character .tail { transform-origin:20% 80%; }
+.dino .tail { transform-origin:90% 70%; }
+.character .ears { transform-origin:50% 95%; }
+.character .scarf { transform-origin:0 90%; }
+.character .flame { transform-origin:0 100%; }
+.character :is(.closed,.signal,.flame) { opacity:0; }
+.ninja .seal { transform:translate(-8px,6px) rotate(20deg); }
+.ninja .other { transform:translate(8px,6px) rotate(-20deg); }
+.sleep .character { transform:translateY(5%) rotate(-7deg); }
+.sleep .shiba { transform:translateY(10%) scaleY(.8); }
+.sleep .character .eyes { opacity:0; }
+.sleep .character .closed { opacity:1; }
+.thinking .seal { transform:none; }
+.thinking :is(.signal,.flame) { opacity:1; }
+@media (prefers-reduced-motion:no-preference) {
+  .pet:not(.sleep) .character { animation:breathe 3.4s ease-in-out infinite; }
+  .pet:not(.sleep) .ghost { animation:drift 4s ease-in-out infinite; }
+  .pet:not(.sleep) .eyes { animation:blink 4.6s infinite; }
+  .pet:not(.sleep) .tail { animation:wag 1.5s ease-in-out infinite alternate; }
+  .pet:not(.sleep) .scarf { animation:wag 2s ease-in-out infinite alternate; }
+  .pet:not(.sleep) .ears { animation:twitch 5s ease infinite; }
+  .pet.thinking .tail,.costume:hover .tail { animation:wag .23s ease-in-out infinite alternate; }
+  .pet.thinking .ears,.costume:hover .ears { animation:twitch 1s ease infinite; }
+  .thinking .seal,.costume:hover .seal { animation:seal .9s ease-in-out infinite alternate; }
+  .thinking .flame,.costume:hover .flame { animation:fire .7s infinite; }
+  .thinking .signal,.costume:hover .signal { animation:pulse .55s infinite alternate; }
+  .thinking .star,.costume:hover .star { animation:twinkle 1.2s infinite; }
+  .pet:not(.sleep):hover .cat { animation:stretch .8s ease; }
+  .pet:not(.sleep):hover .ninja { animation:dash .48s ease; }
+  .pet:not(.sleep):hover .character:not(.cat,.ninja) { animation:hello .48s ease-out; }
+  .pet.dragging .character,.pet:active .character { animation:none !important; transform:rotate(12deg) translateY(3%); }
+  .pet.thinking .dots { animation:pulse .7s ease-in-out infinite alternate; }
+}
+@keyframes breathe { 50% { transform:translateY(-2%) scaleY(1.025); } }
+@keyframes drift { 50% { transform:translateY(-5%) rotate(4deg); opacity:.8; } }
+@keyframes blink { 0%,46%,51%,100% { transform:scaleY(1); } 48% { transform:scaleY(.08); } }
+@keyframes wag { from { transform:rotate(-12deg); } to { transform:rotate(10deg); } }
+@keyframes twitch { 45%,62% { transform:none; } 52% { transform:scaleX(.89) rotate(-4deg); } }
+@keyframes seal { 60%,100% { transform:none; } }
+@keyframes fire { 0%,100% { opacity:0; transform:scale(.2); } 50% { opacity:1; transform:scale(1); } }
+@keyframes pulse { from { opacity:.4; } to { opacity:1; } }
+@keyframes twinkle { 50% { transform:rotate(72deg) scale(.75); } 100% { transform:rotate(144deg); } }
+@keyframes hello { 40% { transform:translateY(-5%) rotate(-7deg); } 75% { transform:rotate(4deg); } }
+
+@keyframes stretch { 50% { transform:scale(.93,1.08) translateY(-2%); } }
+@keyframes dash { 40% { transform:translateX(9%) skewX(-10deg); opacity:.25; } 60% { transform:translateX(-9%); } }

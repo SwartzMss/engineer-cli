@@ -18,3 +18,9 @@ export function placement(point: Point, screens: Screen[], side: number): Point 
   }
   return null;
 }
+
+export const sizes = { small:[84,42], medium:[108,52], large:[144,68] } as const;
+export type PetSize = keyof typeof sizes;
+export function petSide(size:PetSize, compact:boolean) {
+  return sizes[size][compact ? 1 : 0];
+}

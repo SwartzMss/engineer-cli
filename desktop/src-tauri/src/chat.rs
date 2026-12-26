@@ -9,7 +9,7 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{ipc::Channel, State, WebviewWindow};
+use tauri::{ipc::Channel, Emitter, State, WebviewWindow};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
@@ -124,7 +124,7 @@ struct Session {
     next: u64,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
-    _child: Child,
+    child: Child,
     #[cfg(windows)]
     _job: std::os::windows::io::OwnedHandle,
 }
@@ -137,22 +137,24 @@ struct Slot {
 }
 #[derive(Default)]
 pub struct Chat(Mutex<Slot>);
+
 impl Chat {
     pub fn cancel(&self) {
         *self.0.lock().unwrap() = Slot::default();
     }
 }
 fn check(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() == "status" {
+    if window.label() == "chat" {
         Ok(())
     } else {
-        Err("仅任务中心可以使用对话".into())
+        Err("仅 AI 对话窗口可以使用对话".into())
     }
 }
 #[tauri::command]
 pub fn stop_chat(window: WebviewWindow, state: State<'_, Chat>) -> Result<(), String> {
     check(&window)?;
     state.cancel();
+    let _ = window.emit_to("pet", "thinking", false);
     Ok(())
 }
 #[tauri::command]
@@ -315,7 +317,7 @@ impl Session {
             output: BufReader::new(child.stdout.take().ok_or(DISCONNECTED)?),
             #[cfg(windows)]
             _job: job(&child)?,
-            _child: child,
+            child,
         };
         let init=session.rpc("initialize",json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"engineer-assistant","version":env!("CARGO_PKG_VERSION")}}),turn).await?;
         if init["protocolVersion"] != 1 {
@@ -443,8 +445,18 @@ pub async fn chat(
             return Err("已有对话在生成".into());
         }
         slot.cancel = Some((token.clone(), tx));
-        slot.idle.take().filter(|s| s.agent == agent)
+        if slot
+            .idle
+            .as_mut()
+            .is_some_and(|s| s.agent == agent && matches!(s.child.try_wait(), Ok(None)))
+        {
+            slot.idle.take()
+        } else {
+            slot.idle = None;
+            None
+        }
     };
+    let _ = window.emit_to("pet", "thinking", true);
     let emit = |v| events.send(v).map_err(|_| "窗口已关闭".to_owned());
     let budget = Budget::new(TURN_LIMIT);
     let mut turn = Turn {
@@ -484,6 +496,7 @@ pub async fn chat(
         .as_ref()
         .is_some_and(|c| Arc::ptr_eq(&c.0, &token))
     {
+        let _ = window.emit_to("pet", "thinking", false);
         slot.cancel = None;
         slot.approval = None;
         if result.is_ok() {

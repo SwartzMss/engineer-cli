@@ -1,4 +1,4 @@
-use crate::tasks;
+use crate::cli;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -181,6 +181,7 @@ pub fn inbox_action(
         }
         _ => return Err("未知消息操作".into()),
     }
+    let _ = app.emit_to("inbox", "inbox-changed", ());
     Ok(inbox.snapshot())
 }
 
@@ -200,7 +201,7 @@ async fn watch(app: AppHandle) {
             if monitor.inner.lock().unwrap().generation != generation {
                 break;
             }
-            let result = tasks::query(task).await;
+            let result = cli::query(task).await;
             results.push((task, issue(task, &result)));
         }
         {
@@ -221,7 +222,7 @@ async fn watch(app: AppHandle) {
                     };
                     let _ = app.emit_to("pet", "notice", title);
                 }
-                let _ = app.emit_to("status", "inbox-changed", ());
+                let _ = app.emit_to("inbox", "inbox-changed", ());
             }
         }
         let _ = tokio::time::timeout(INTERVAL, monitor.wake.notified()).await;

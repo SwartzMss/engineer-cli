@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./chat.css";
 
 type Agent = { name: string; available: boolean };
@@ -8,6 +9,22 @@ type Approval = { id: number; title: string; input?: unknown; locations?: unknow
 type Update = { text?: string; tool?: string; approval?: Approval };
 type Entry = { role: "user" | "assistant"; text: string; tools?: string[] };
 
+const icons = {
+  terminal: "M4 6l6 6-6 6M12 18h8",
+  bell: "M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 21h4",
+  plus: "M5 12h14M12 5v14",
+  send: "M12 20V4M5 11l7-7 7 7",
+  stop: "M6 6h12v12H6z",
+  skills: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6m-3-3h6",
+  laptop: "M4 16V5h16v11M2 19h20",
+};
+function Icon({name}: {name:keyof typeof icons}) {
+  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d={icons[name]} />
+  </svg>;
+}
+
 function Message({ role, text, tools }: Entry) {
   return <article className={role}>
     {tools?.map((tool, i) => <small key={i}>{i+1}. {tool}</small>)}
@@ -15,9 +32,11 @@ function Message({ role, text, tools }: Entry) {
   </article>;
 }
 
-export function Chat({ active }: { active: boolean }) {
+export function Chat() {
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [agent, setAgent] = useState("TRAE CLI");
+  const [agent, setAgent] = useState("");
+  const defaultAgent = useRef("TRAE CLI");
+  const sessionStarted = useRef(false);
   const [rows, setRows] = useState<Entry[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("");
@@ -32,19 +51,30 @@ export function Chat({ active }: { active: boolean }) {
   const available = agents.some(a => a.name === agent && a.available);
 
   useEffect(() => {
-    if (!active) return;
-    void invoke<Agent[]>("agents").then(setAgents).catch(e => setError(String(e)));
-  }, [active]);
+    function apply(name: string) {
+      defaultAgent.current = name;
+      if (!sessionStarted.current) setAgent(name);
+    }
+    const listener = getCurrentWindow().listen<string>("default-agent", e => apply(e.payload));
+    void listener.then(() => invoke<{agent:string}>("preferences"))
+      .then(p => apply(p.agent)).catch(e=>setError(String(e)));
+    return () => {void listener.then(stop=>stop());};
+  }, []);
 
   useEffect(() => {
-    if (active && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [active, partial, pending, rows, tools, approval]);
+    void invoke<Agent[]>("agents").then(setAgents).catch(e => setError(String(e)));
+  }, []);
+
+  useEffect(() => {
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [partial, pending, rows, tools, approval, error]);
 
   async function reset(next: string) {
     if (busy) return;
     setResetting(true);
     try {
       await invoke("stop_chat");
+      sessionStarted.current = next !== defaultAgent.current;
       setAgent(next);
       setRows([]);
       setDraft("");
@@ -63,6 +93,7 @@ export function Chat({ active }: { active: boolean }) {
   async function submit() {
     const text = draft.trim();
     if (!text || busy || !available) return;
+    sessionStarted.current = true;
     setPending(text);
     setDraft("");
     setPartial("");
@@ -91,9 +122,15 @@ export function Chat({ active }: { active: boolean }) {
     }
   }
 
-  return <div className="chat" hidden={!active}>
-    <div className="bar">
-      <label className="agent">ACP
+  function suggest(text: string) {
+    setDraft(text);
+    input.current?.focus();
+  }
+
+  return <main className="chat">
+    <header className="toolbar">
+      <label title="切换客户端将结束当前会话">
+        <Icon name="terminal" />
         <select aria-label="对话客户端" disabled={busy} value={agent}
           onChange={e => void reset(e.target.value)}>
           {agents.map(a => <option key={a.name} value={a.name} disabled={!a.available}>
@@ -101,20 +138,29 @@ export function Chat({ active }: { active: boolean }) {
           </option>)}
         </select>
       </label>
-      <button disabled={busy} onClick={() => void reset(agent)}>新对话</button>
-    </div>
+      <button aria-label="消息中心" title="消息中心" onClick={() => void invoke("show_status", {page:"inbox"}).catch(e=>setError(String(e)))}>
+        <Icon name="bell" />
+      </button>
+      <button disabled={busy} onClick={() => void reset(defaultAgent.current)}><Icon name="plus" />新对话</button>
+    </header>
     <div className="thread" ref={feed} role="log" aria-label="对话消息">
       {!pending && !rows.length && <div className="welcome">
-        <strong>{available ? "想让我帮你做什么？" : agents.length ? "未找到 " + agent : "正在检测本机 CLI…"}</strong>
-        <p>{available ? "使用 " + agent + " 的登录状态和默认模型。对话和工具按该 CLI 的配置运行。" :
-          "请安装并登录客户端，再重新打开任务中心。"}</p>
-        {available && <button onClick={() => { setDraft("请用 engineer-cli 查看本机有哪些内置技能，简要介绍各自用途。"); input.current?.focus(); }}>看看本机有哪些技能 ↗</button>}
+        <img src={new URL("./pet.svg", import.meta.url).href} alt="" />
+        <h1>{available ? "你好，我是小跃" : agents.length && agent ? "未找到 " + agent : "正在检测本机 CLI…"}</h1>
+        {available ? <>
+          <p>今天想让我帮你做什么？</p>
+          {!draft && <div className="suggestions">
+            <button onClick={() => suggest("请用 engineer-cli 查看本机有哪些内置技能，简要介绍各自用途。")}><Icon name="skills" />查看技能</button>
+            <button onClick={() => suggest("请用 engineer-cli system status 检查本机环境，简要说明 CLI 和 Node.js 版本。")}><Icon name="laptop" />检查环境</button>
+          </div>}
+        </> : !!agents.length && agent && <p>请安装并登录客户端，或切换到其他客户端。</p>}
       </div>}
       {rows.map((row, i) => <Message key={i} {...row} />)}
       {pending && <>
         <Message role="user" text={pending} />
         <Message role="assistant" tools={tools} text={partial || (approval ? "等待确认" : "正在处理…")} />
       </>}
+      {error && <p role="alert">{error}</p>}
     </div>
     {approval && <section className="approval" role="alert">
       <strong>{agent} 请求授权</strong>
@@ -125,17 +171,19 @@ export function Chat({ active }: { active: boolean }) {
         <button className="primary" onClick={() => void decide(true)}>仅允许这次</button>
       </div>
     </section>}
-    {error && <p role="alert">{error}</p>}
-    <textarea ref={input} value={draft} disabled={busy || !available} maxLength={12000}
-      aria-label="输入问题" placeholder="输入问题，Enter 发送，Shift + Enter 换行"
-      onChange={e => setDraft(e.target.value)} onKeyDown={e => {
-        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-          e.preventDefault(); void submit();
-        }
-      }} />
-    <div className="bar"><small>切换 CLI 或关闭窗口将结束当前会话</small>
-      {pending ? <button onClick={() => void invoke("stop_chat").catch(e => setError(String(e)))}>停止生成</button> :
-        <button className="primary" disabled={busy || !available || !draft.trim()} onClick={() => void submit()}>发送</button>}
+    <div className="composer">
+      <textarea ref={input} value={draft} disabled={busy || !available} maxLength={12000}
+        aria-label="输入问题" placeholder="给小跃发消息…"
+        onChange={e => setDraft(e.target.value)} onKeyDown={e => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault(); void submit();
+          }
+        }} />
+      <div className="bar">
+        <small>Enter 发送 · Shift + Enter 换行</small>
+        {pending ? <button className="stop" onClick={() => void invoke("stop_chat").catch(e => setError(String(e)))}><Icon name="stop" />停止</button> :
+          <button className="primary" aria-label="发送" title="发送" disabled={busy || !available || !draft.trim()} onClick={() => void submit()}><Icon name="send" /></button>}
+      </div>
     </div>
-  </div>;
+  </main>;
 }

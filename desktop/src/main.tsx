@@ -4,31 +4,41 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setupPet } from "./petWindow";
 import "./style.css";
+import "./panels.css";
 
-import { TaskCenter } from "./TaskCenter";
+import { Character, characters, type CharacterId } from "./characters";
+import { Settings } from "./Settings";
+import { Chat } from "./Chat";
+import { Inbox } from "./Inbox";
 
-const badges = { idle: "", sleep: "zᶻ", working: "↻", success: "✓", error: "!" };
-type Activity = keyof typeof badges;
+// Replace WebView2's browser menu before any of the windows render.
+document.addEventListener("contextmenu", event => {
+  event.preventDefault();
+  const { label } = getCurrentWindow();
+  const editable = event.target instanceof HTMLTextAreaElement && !event.target.disabled;
+  if (label === "pet" || (label === "chat" && (editable || window.getSelection()?.toString()))) {
+    void invoke("context_menu", { editable }).catch(console.error);
+  }
+});
 
 function Pet() {
   const [notice, setNotice] = useState("");
-  const [activity, setActivity] = useState<Activity>("idle");
+  const [character,setCharacter] = useState<CharacterId>("robot");
+  const [thinking,setThinking] = useState(false);
+  const [dragging,setDragging] = useState(false);
+  const [sleeping, setSleeping] = useState(false);
   useEffect(() => {
     let timer: number;
-    let state: Activity = "idle";
-    function change(next: Activity) {
+    function wake() {
       window.clearTimeout(timer);
-      state = next;
-      setActivity(next);
-      if (next === "idle") timer = window.setTimeout(() => change("sleep"), 60_000);
-      else if (next !== "sleep") {
-        // run_task always reports success or error. A manual task may first wait for a background
-        // check to release the CLI, so "working" only falls back to idle as a safety net.
-        timer = window.setTimeout(() => change("idle"), next === "working" ? 60_000 : 3200);
-      }
+      setSleeping(false);
+      timer = window.setTimeout(() => setSleeping(true), 60_000);
     }
-    change("idle");
-    const unlisten = getCurrentWindow().listen<Activity>("pet-activity", ({ payload }) => change(payload));
+    wake();
+    const activity = getCurrentWindow().listen<boolean>("thinking", ({payload}) => {
+      setThinking(payload);
+      wake();
+    });
     let dismiss: number;
     const messages = getCurrentWindow().listen<string>("notice", ({ payload }) => {
       window.clearTimeout(dismiss);
@@ -36,24 +46,22 @@ function Pet() {
       if (payload) dismiss = window.setTimeout(() => setNotice(""), 8000);
     });
     // The monitor only needs the bubble listener. A layout failure must not stop background checks.
-    void Promise.all([messages, setupPet().catch(console.error)])
+    void Promise.all([messages, setupPet(id => { setCharacter(id); wake(); }).catch(console.error)])
       .then(() => invoke("monitor_ready")).catch(console.error);
-    function wake() {
-      if (state === "idle" || state === "sleep") change("idle");
-    }
     document.documentElement.addEventListener("pointerenter", wake);
     return () => {
       window.clearTimeout(timer);
       document.documentElement.removeEventListener("pointerenter", wake);
       window.clearTimeout(dismiss);
+      void activity.then(stop => stop());
       void messages.then(stop => stop());
-      void unlisten.then(stop => stop());
     };
   }, []);
   const start = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
+  const state = dragging ? "dragging" : thinking ? "thinking" : sleeping ? "sleep" : "idle";
   return (
-    <button className={"pet " + activity} title={notice || "小跃 · 点击打开任务中心，拖动可移动"}
+    <button className={"pet " + state + " " + character} aria-label={characters[character].name} title={notice || characters[character].name + " · 点击打开 AI 对话，拖动可移动"}
       onPointerDown={event => {
         if (event.button !== 0) return;
         dragged.current = false;
@@ -66,22 +74,41 @@ function Pet() {
         if (Math.hypot(event.screenX - point.x, event.screenY - point.y) < 5) return;
         start.current = null;
         dragged.current = true;
-        void getCurrentWindow().startDragging();
+        setDragging(true);
+        void getCurrentWindow().startDragging().finally(() => setDragging(false));
       }}
       onLostPointerCapture={() => { start.current = null; }}
       onClick={event => {
         if (event.detail === 0 || !dragged.current) {
-          void invoke("show_status", { inbox: !!notice });
+          void invoke("show_status", { page: notice && (event.target as HTMLElement).closest(".notice") ? "inbox" : "chat" });
           setNotice("");
         }
       }}>
-      <img src={new URL("./pet.svg", import.meta.url).href} draggable={false} alt="小跃" />
+      <Character id={character} />
       {notice && <span className="notice" role="status">{notice}</span>}
-      {badges[activity] && <b aria-hidden="true">{badges[activity]}</b>}
+      {thinking && <b className="dots" aria-label="思考中">···</b>}
+      {state === "sleep" && <b aria-hidden="true">zᶻ</b>}
     </button>
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  ["#status", "#inbox"].includes(location.hash) ? <TaskCenter /> : <Pet />
-);
+function AssistantWindow() {
+  const label = getCurrentWindow().label;
+  if (label === "pet") return <Pet />;
+  if (label === "settings") return <Settings />;
+
+  if (label === "chat") return <Chat />;
+  if (label !== "inbox") return null;
+  return <main>
+    <header>
+      <img src={new URL("./pet.svg", import.meta.url).href} alt="" />
+      <div><small>ENGINEER CLI</small><h1>消息中心</h1></div>
+      <button onClick={() => void invoke("show_status", {page: "notifications"})}>
+        通知设置
+      </button>
+    </header>
+    <Inbox />
+  </main>;
+}
+
+createRoot(document.getElementById("root")!).render(<AssistantWindow />);
