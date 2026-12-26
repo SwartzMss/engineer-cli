@@ -84,3 +84,27 @@ main.chat {
   .chat textarea { height:36px; }
   .chat .composer { margin-bottom:10px; }
 }
+.chat .history { position:fixed; inset:0 auto 0 0; width:min(324px,86vw); height:100%; max-height:none; margin:0; padding:0; border:0; color:inherit; background:white; }
+.history::backdrop { background:#16353d30; }
+.drawer { display:flex; flex-direction:column; padding:0 12px 12px; height:100%; }
+.historyHead { display:flex; align-items:center; min-height:56px; padding-left:10px; border-bottom:1px solid #edf2f2; }
+.historyHead h1 { font-size:16px; margin-right:auto; }
+.chat .historyHead button,.chat .saved button { padding:8px; color:#49636d; }
+.chat .historyHead button:first-of-type:not(:last-child) { color:var(--teal); }
+.drawer .past { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; }
+.past h2,.past p,.restoreNote { color:#637980; font-size:12px; font-weight:400; margin:18px 10px 7px; }
+.past p { text-align:center; margin-top:25vh; }
+.saved { display:flex; align-items:center; border-radius:9px; min-height:42px; margin:2px 0; }
+.saved[aria-current=true] { background:#e4f5f0; }
+.chat .saved .openChat { width:100%; padding:0 11px; height:42px; gap:14px; color:#183644; }
+.saved .subject { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; text-align:left; white-space:nowrap; font-size:14px; }
+.saved > .subject { padding-left:11px; }
+.saved[aria-current=true] .subject { color:#076b5b; font-weight:600; }
+.saved time { color:#6a8188; font-variant-numeric:tabular-nums; }
+.drawer form p { font-size:13px; overflow-wrap:anywhere; }
+.drawer form,.drawer > .bar:last-child { padding-top:10px; border-top:1px solid #edf2f2; }
+.drawer input { width:100%; font:inherit; padding:9px; border:1px solid #bfd5d1; border-radius:9px; margin-bottom:10px; }
+.chat .drawer .danger { color:#a0362d; }
+.chat .earlier { color:var(--teal); margin:0 auto 10px; }
+.restoreNote { text-align:center; }
+@media(max-width:435px){.chat .toolbar {padding-inline:8px;gap:2px;} .toolbar select {max-width:34vw;} .toolbar label svg {display:none;} }

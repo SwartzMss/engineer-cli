@@ -88,7 +88,7 @@ npm run tauri -- build --no-bundle
 
 ## AI 对话
 
-点击桌宠即可打开 **AI 对话**。顶部可切换客户端、打开消息中心或新建对话。选中消息文字后可右击复制，输入框右键支持剪切、复制、粘贴和全选。「查看技能」和「检查环境」只会填入问题，确认发送后才会交给客户端。小跃默认通过 [ACP](https://agentclientprotocol.com/protocol/v1/prompt-turn) 连接 TRAE CLI，直接使用客户端已有的登录状态和默认模型。首次使用前可在终端执行 `traecli login status` 检查登录状态。如未登录，请运行 `traecli login`。无需向小跃提供 API 地址、密钥或模型 ID。
+点击桌宠即可打开 **AI 对话**。顶部可切换客户端、打开历史记录或消息中心、新建对话。选中消息文字后可右击复制，输入框右键支持剪切、复制、粘贴和全选。「查看技能」和「检查环境」只会填入问题，确认发送后才会交给客户端。小跃默认通过 [ACP](https://agentclientprotocol.com/protocol/v1/prompt-turn) 连接 TRAE CLI，直接使用客户端已有的登录状态和默认模型。首次使用前可在终端执行 `traecli login status` 检查登录状态。如未登录，请运行 `traecli login`。无需向小跃提供 API 地址、密钥或模型 ID。
 
 | 客户端 | 对应的本机 ACP 命令 |
 | --- | --- |
@@ -99,7 +99,9 @@ npm run tauri -- build --no-bundle
 | Gemini CLI | `gemini --acp` |
 
 - 仅使用已安装且支持 ACP v1 的客户端。未检测到的选项不可选。更改 PATH 后请退出并重新启动小跃。普通 Codex 和 Claude 命令需要另外安装相应的 ACP 适配器。
-- Enter 发送，Shift + Enter 换行。每轮只发送本次输入，由同一 ACP 会话保留上下文。停止生成、新建对话、切换客户端、关闭 AI 对话窗口或单轮超时（5 分钟，等待授权确认的时间不计入）后结束会话。小跃仅在窗口中展示最近 20 轮，不读取旧版自定义 API 配置或聊天记录。所选 CLI 可能自行保留会话并向其模型服务发送内容。
+- Enter 发送，Shift + Enter 换行。每轮只发送本次输入，由同一 ACP 会话保留上下文。停止生成、新建对话、切换客户端、关闭 AI 对话窗口或单轮超时（5 分钟，等待授权确认的时间不计入）后关闭当前连接。
+- 点击「历史记录」按今天、昨天和更早查看对话，点击「管理」可改名、删除或清空。打开会话时先显示最近 20 轮，可加载更早消息。下次发送时优先通过原客户端的 ACP session/resume 或 session/load 恢复。客户端不支持恢复或原会话失效时仍可查看记录，请新建对话继续。小跃不会自动把旧消息拼入新提示词。
+- 完成的交互对话从此版本起保存在本机 automation.sqlite3，包含提问、回答、工具名称、客户端和会话编号。明文保存至手动删除，不进入使用统计。未完成的回合不会保存，旧版本没有保存的消息无法补回。删除只作用于小跃本地记录。所选 CLI 可能自行保留会话并向其模型服务发送内容。
 - 工作目录为 `%LOCALAPPDATA%\EngineerAssistant\workspace`。小跃为 TRAE 请求只读沙箱和按需审批，其他客户端遵循各自配置。只使用可信客户端。小跃不提供文件或终端 RPC，也不自行执行模型文本中的命令。
 - 工具由客户端调度，可在一次回复中显示多个工具。收到 [ACP 授权请求](https://agentclientprotocol.com/protocol/v1/tool-calls) 时，核对操作和参数后选择“拒绝”或“仅允许这次”。仅提供永久授权的请求会被拒绝。CLI 本身允许的操作可能无需询问。
 - 开发验证可在 `desktop/src-tauri` 执行 `cargo test --locked trae_roundtrip -- --ignored`。此项会使用本机 TRAE 登录向模型发送两条测试消息，常规测试跳过它。

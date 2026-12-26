@@ -1,3 +1,4 @@
+pub mod history;
 use serde_json::{json, Value};
 use std::{
     env,
@@ -293,8 +294,24 @@ impl Turn<'_> {
 }
 
 const DISCONNECTED: &str = "ACP 连接中断，请检查 CLI 是否可用并新建对话";
+fn restore_method(init: &Value) -> Result<&'static str, String> {
+    let caps = &init["agentCapabilities"];
+    if caps["sessionCapabilities"]["resume"].is_object() {
+        Ok("session/resume")
+    } else if caps["loadSession"] == true {
+        Ok("session/load")
+    } else {
+        Err("当前客户端不支持恢复，请新建对话。旧记录仍可查看".into())
+    }
+}
+
 impl Session {
-    async fn start(name: &str, dir: &Path, turn: &mut Turn<'_>) -> Result<Self, String> {
+    async fn start(
+        name: &str,
+        dir: &Path,
+        previous: Option<&str>,
+        turn: &mut Turn<'_>,
+    ) -> Result<Self, String> {
         let agent = AGENTS
             .iter()
             .find(|a| a.name == name)
@@ -326,6 +343,19 @@ impl Session {
         let init=session.rpc("initialize",json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"engineer-assistant","version":env!("CARGO_PKG_VERSION")}}),turn).await?;
         if init["protocolVersion"] != 1 {
             return Err("CLI 不支持 ACP v1，请检查版本".into());
+        }
+        if let Some(sid) = previous {
+            let method = restore_method(&init)?;
+            // Keep id unset until the response so replayed updates never enter the new turn.
+            session
+                .rpc(
+                    method,
+                    json!({"sessionId":sid,"cwd":dir,"mcpServers":[]}),
+                    turn,
+                )
+                .await?;
+            session.id = sid.to_owned();
+            return Ok(session);
         }
         let new = session
             .rpc("session/new", json!({"cwd":dir,"mcpServers":[]}), turn)
@@ -447,7 +477,7 @@ pub async fn scheduled(
         tools: vec![],
     };
     let work = async {
-        let mut session = Session::start("TRAE CLI", dir, &mut turn).await?;
+        let mut session = Session::start("TRAE CLI", dir, None, &mut turn).await?;
         session.prompt(text, &mut turn).await?;
         Ok::<_, String>(turn.text.clone())
     };
@@ -461,6 +491,8 @@ pub async fn scheduled(
 pub async fn chat(
     window: WebviewWindow,
     state: State<'_, Chat>,
+    engine: State<'_, crate::automation::Engine>,
+    conversation: Option<i64>,
     agent: String,
     text: String,
     events: Channel<Value>,
@@ -469,6 +501,9 @@ pub async fn chat(
     if text.trim().is_empty() || text.chars().count() > 12000 {
         return Err("请输入 1 至 12000 个字符".into());
     }
+    let previous = conversation
+        .map(|id| history::session(&engine.inner.lock().unwrap().db, id, &agent))
+        .transpose()?;
     let dir = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("无法定位本机工作目录")?)
         .join("EngineerAssistant/workspace");
     let token = Arc::new(());
@@ -479,11 +514,11 @@ pub async fn chat(
             return Err("已有对话在生成".into());
         }
         slot.cancel = Some((token.clone(), tx));
-        if slot
-            .idle
-            .as_mut()
-            .is_some_and(|s| s.agent == agent && matches!(s.child.try_wait(), Ok(None)))
-        {
+        if slot.idle.as_mut().is_some_and(|s| {
+            s.agent == agent
+                && previous.as_deref() == Some(s.id.as_str())
+                && matches!(s.child.try_wait(), Ok(None))
+        }) {
             slot.idle.take()
         } else {
             slot.idle = None;
@@ -503,7 +538,7 @@ pub async fn chat(
     };
     let work = async {
         if session.is_none() {
-            session = Some(Session::start(&agent, &dir, &mut turn).await?);
+            session = Some(Session::start(&agent, &dir, previous.as_deref(), &mut turn).await?);
         }
         session.as_mut().unwrap().prompt(&text, &mut turn).await
     };
@@ -533,16 +568,36 @@ pub async fn chat(
         let _ = window.emit_to("pet", "thinking", false);
         slot.cancel = None;
         slot.approval = None;
-        if result.is_ok() {
-            slot.idle = session;
+        result?;
+        let active = session.ok_or(DISCONNECTED)?;
+        let saved = history::append(
+            &mut engine.inner.lock().unwrap().db,
+            conversation,
+            &agent,
+            &active.id,
+            &text,
+            &turn.text,
+            &turn.tools,
+        );
+        if saved.is_ok() {
+            slot.idle = Some(active);
         }
+        return Ok(json!({"text":turn.text,"tools":turn.tools,"conversation":saved.ok()}));
     }
-    result?;
-    Ok(json!({"text":turn.text,"tools":turn.tools}))
+    Err("会话已结束".into())
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_restore_advertised_sessions() {
+        assert!(restore_method(&json!({})).is_err());
+        assert_eq!(
+            restore_method(&json!({"agentCapabilities":{"loadSession":true}})).unwrap(),
+            "session/load"
+        );
+        assert_eq!(restore_method(&json!({"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}})).unwrap(),"session/resume");
+    }
     #[test]
     fn one_time_only() {
         let options = json!({"options":[{"kind":"allow_always","optionId":"all"},{"kind":"reject_once","optionId":"no"},{"kind":"allow_once","optionId":"yes"}]});
@@ -611,7 +666,9 @@ mod tests {
             };
             let dir = env::temp_dir().join(format!("xy-acp-test-{}", std::process::id()));
             timeout(Duration::from_secs(90), async {
-                let mut s = Session::start("TRAE CLI", &dir, &mut turn).await.unwrap();
+                let mut s = Session::start("TRAE CLI", &dir, None, &mut turn)
+                    .await
+                    .unwrap();
                 s.prompt(
                     "Remember the word SUNRISE. Reply only OK. Do not use tools.",
                     &mut turn,

@@ -54,6 +54,7 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     store::init(&mut db, &legacy, now())?;
+    chat::history::init(&db)?;
     app.manage(Engine {
         inner: Mutex::new(Inner {
             db,
