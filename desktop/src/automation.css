@@ -831,6 +831,38 @@
   background: var(--surface-muted);
   color: var(--on-surface);
 }
+.auto-nav-sep {
+  border: 0;
+  border-top: 1px solid var(--outline-variant);
+  margin: 8px 6px 2px;
+}
+.auto-rule-filter {
+  padding: 2px 2px 6px;
+}
+.auto-feed-empty {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.auto-feed-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+.auto-feed-title.is-muted {
+  font-weight: 500;
+  color: var(--on-surface-strong);
+}
+.auto-feed-ops {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .automation textarea { resize:vertical; line-height:1.55; }
 .automation footer { margin-top:14px; justify-content:flex-end; font-size:12px; }
 .automation button.aHistory { width:100%; gap:14px; }

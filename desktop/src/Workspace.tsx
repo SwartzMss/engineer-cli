@@ -4,7 +4,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCharacter } from "./characters";
 import { AppRail, type WorkspaceView } from "./ChatHistory";
 import { Chat, type ChatHandle } from "./Chat";
-import { Inbox } from "./Inbox";
 import { Automation } from "./Automation";
 import { Settings, isSettingsTab, type SettingsTab } from "./Settings";
 import { Agents, type TeamSection } from "./Agents";
@@ -45,7 +44,7 @@ function parseRoute(raw: string): {
   if (raw === "skills") return { view: "agents", teamSection: "skills" };
   if (raw === "preferences" || raw === "memory") return { view: "agents", teamSection: "memory" };
   if (raw === "runtime") return { view: "agents", teamSection: "runtime" };
-  if (raw === "inbox") return { view: "inbox" };
+  if (raw === "inbox" || raw === "feed") return { view: "automation", automationTarget: "feed" };
   if (raw === "automation" || /^run-\d+$/.test(raw)) {
     return { view: "automation", automationTarget: raw };
   }
@@ -194,10 +193,6 @@ export function Workspace() {
           onAgentsChanged={reloadAgents}
           onStartChat={startWithAgent}
         />
-      </div>}
-
-      {view === "inbox" && <div className="stage-pane">
-        <Inbox character={character} contextOpen={true} onNavigate={navigate} />
       </div>}
 
       {view === "automation" && <div className="stage-pane">

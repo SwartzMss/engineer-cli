@@ -161,11 +161,11 @@ function Pet() {
   const alertLabel = alerts.waiting > 0 ? "!" : alerts.unread > 9 ? "9+" : String(alerts.unread);
   const name = characters[character].name;
   const tooltip = notice
-    ? notice.text + (notice.page?.startsWith("chat") ? " · 点击气泡查看对话" : " · 点击气泡查看消息中心")
+    ? notice.text + (notice.page?.startsWith("chat") ? " · 点击气泡查看对话" : " · 点击气泡查看最新动态")
     : hasAlert
       ? alerts.waiting > 0
         ? `${name} · ${alerts.waiting} 项待授权，点击角标查看`
-        : `${name} · ${alerts.unread} 条未读消息，点击角标查看`
+        : `${name} · ${alerts.unread} 条自动化未读动态，点击角标查看`
       : name + " · 点击打开 AI 对话，拖动可移动";
   return (
     <button ref={buttonRef} className={"pet " + state + " " + character + (alerting ? " alerting" : "") + (hasAlert ? " has-alert" : "")} aria-label={name} title={tooltip}
