@@ -2,7 +2,7 @@
 
 本指南适用于整个仓库。CLI 使用 TypeScript 和 Node.js，支持 Node.js 18.19.0 及以上。npm 包名是 `@swartzmss/engineer-cli`，安装后的命令是 `engineer-cli`。本地开发使用 `npm install` 和 `npm run check`。
 
-架构细节见 [docs/architecture.md](docs/architecture.md)，Skill 组织方式见 [skills/README.md](skills/README.md)，用户用法见 [README.md](README.md)。
+架构细节见 [docs/architecture.md](docs/architecture.md)，桌面端（Tauri + React + Rust）业务边界与开发规范见 [desktop/AGENTS.md](desktop/AGENTS.md)，Skill 组织方式见 [skills/README.md](skills/README.md)，用户用法见 [README.md](README.md)。
 
 ## 新增或修改子命令
 
