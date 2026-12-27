@@ -22,7 +22,28 @@ pub struct AgentProfile {
     pub updated: i64,
 }
 
-const VALID_AVATARS: &[&str] = &["teal", "indigo", "violet", "amber", "emerald", "rose"];
+const VALID_TONES: &[&str] = &["teal", "indigo", "violet", "amber", "emerald", "rose"];
+
+fn valid_avatar(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if VALID_TONES.contains(&trimmed) {
+        return true;
+    }
+    let Some((tone, icon)) = trimmed.split_once(':') else {
+        return false;
+    };
+    if !VALID_TONES.contains(&tone) || icon.is_empty() || icon.chars().count() > 16 {
+        return false;
+    }
+    if let Some(svg_key) = icon.strip_prefix("svg:") {
+        return !svg_key.is_empty()
+            && svg_key.len() <= 16
+            && svg_key.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+    }
+    !icon.chars().any(|c| {
+        c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '\\' | ':')
+    })
+}
 
 fn builtin_profiles() -> Vec<AgentProfile> {
     vec![
@@ -297,7 +318,8 @@ fn save(db: &Connection, input: Value) -> Result<AgentProfile, String> {
     let avatar = data
         .avatar
         .as_deref()
-        .filter(|a| VALID_AVATARS.contains(a))
+        .map(str::trim)
+        .filter(|a| valid_avatar(a))
         .unwrap_or("teal");
     let permission = match data.permission.as_deref().unwrap_or("inherit") {
         p @ ("inherit" | "full" | "workspace" | "readonly") => p,
@@ -534,5 +556,12 @@ mod tests {
         assert_eq!(mod_builtin.name, "汇报专家");
         let restored = reset_builtin(&db, "ppt-designer").unwrap();
         assert_eq!(restored.name, "PPT 设计师");
+
+        assert!(valid_avatar("teal"));
+        assert!(valid_avatar("amber:🦊"));
+        assert!(valid_avatar("indigo:svg:rocket"));
+        assert!(!valid_avatar("unknown:🦊"));
+        assert!(!valid_avatar("teal:<script>"));
+        assert!(!valid_avatar("teal:svg:BAD_NAME"));
     }
 }

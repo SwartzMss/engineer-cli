@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { PlusIcon } from "./ChatHistory";
-import { AgentGlyph } from "./AgentGlyph";
+import { AgentAvatarPicker, AgentGlyph } from "./AgentGlyph";
 import { PERMISSION_OPTIONS, permissionHint, usePermissionMode } from "./PermissionPicker";
 import {
   AGENT_PERMISSIONS,
@@ -651,19 +651,27 @@ export function Agents({
         {error && <div className="mc-banner error" style={{ margin: "10px 20px 0" }} role="alert">{error}</div>}
 
         <div className="auto-studio-body ag-studio-body">
-          {/* Left: Name + System Prompt Editor */}
+          {/* Left: Avatar Picker + Name + System Prompt Editor */}
           <div className="auto-studio-main">
-            <input
-              autoFocus
-              required
-              maxLength={24}
-              disabled={saving}
-              className="auto-studio-title"
-              aria-label="智能体名称"
-              placeholder="智能体名称"
-              value={draft.name}
-              onChange={e => setDraft(old => ({ ...old, name: e.target.value }))}
-            />
+            <div className="ag-studio-title-row">
+              <AgentAvatarPicker
+                agentId={draft.id || "custom"}
+                value={draft.avatar}
+                disabled={saving}
+                onChange={next => setDraft(old => ({ ...old, avatar: next }))}
+              />
+              <input
+                autoFocus
+                required
+                maxLength={24}
+                disabled={saving}
+                className="auto-studio-title"
+                aria-label="智能体名称"
+                placeholder="智能体名称"
+                value={draft.name}
+                onChange={e => setDraft(old => ({ ...old, name: e.target.value }))}
+              />
+            </div>
             <div className="auto-studio-label-row">
               <strong>角色提示词（System Prompt）</strong>
               <span>每次与该智能体对话时自动加载</span>

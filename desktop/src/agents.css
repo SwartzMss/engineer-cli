@@ -140,10 +140,20 @@
   align-items: center;
   justify-content: center;
   flex: none;
+  user-select: none;
 }
 .ag-avatar svg { width: 18px; height: 18px; }
+.ag-avatar-emoji {
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 20px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .ag-avatar.sm { width: 24px; height: 24px; border-radius: 7px; }
 .ag-avatar.sm svg { width: 13px; height: 13px; }
+.ag-avatar.sm .ag-avatar-emoji { font-size: 14px; }
 .tone-teal { background: #e3f4f0; color: #087765; }
 .tone-indigo { background: #eaf0fb; color: #395bb8; }
 .tone-violet { background: #f1ebfc; color: #6d3fb8; }
@@ -616,6 +626,162 @@
 }
 .ag-studio-modal .auto-studio-foot-note svg {
   color: var(--on-surface-variant);
+}
+
+/* Agent Studio Avatar Picker Row & Popover (Multica / Emoji Picker style) */
+.ag-studio-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ag-studio-title-row .auto-studio-title {
+  flex: 1;
+  min-width: 0;
+}
+.ag-icon-picker-wrap {
+  position: relative;
+  flex: none;
+}
+.mc-view .ag-icon-trigger {
+  padding: 2px;
+  border-radius: 12px;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-card);
+  cursor: pointer;
+  transition: border-color 120ms ease-out, box-shadow 120ms ease-out, transform 120ms ease-out;
+}
+.mc-view .ag-icon-trigger:hover:enabled {
+  border-color: var(--primary);
+  box-shadow: 0 2px 8px rgba(0, 74, 198, .12);
+}
+.ag-icon-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 80;
+  width: 316px;
+  background: var(--surface-card);
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(25, 27, 35, .16), 0 2px 6px rgba(25, 27, 35, .06);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: picker-in 110ms ease-out;
+}
+.ag-icon-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface);
+  padding: 0 6px;
+}
+.mc-view .ag-icon-tabs button {
+  padding: 9px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.mc-view .ag-icon-tabs button:hover {
+  color: var(--on-surface);
+}
+.mc-view .ag-icon-tabs button[aria-selected="true"] {
+  color: var(--primary);
+  font-weight: 600;
+  border-bottom-color: var(--primary);
+}
+.ag-icon-search-row {
+  padding: 8px 10px 6px;
+}
+.ag-icon-search {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface);
+  font-size: 12.5px;
+  color: var(--on-surface);
+  outline: none;
+}
+.ag-icon-search:focus {
+  background: var(--surface-card);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(0, 74, 198, .10);
+}
+.ag-icon-grid {
+  padding: 4px 10px 10px;
+  max-height: 224px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.mc-view .ag-icon-cell {
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  color: var(--on-surface-strong);
+  cursor: pointer;
+}
+.mc-view .ag-icon-cell:hover {
+  background: var(--surface-muted);
+  transform: scale(1.06);
+}
+.mc-view .ag-icon-cell.is-selected {
+  background: var(--primary-container);
+  border-color: rgba(0, 74, 198, .35);
+  color: var(--primary);
+}
+.ag-icon-cell svg { width: 17px; height: 17px; }
+.ag-icon-cell-emoji {
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 20px;
+  line-height: 1;
+}
+.ag-icon-empty {
+  grid-column: 1 / -1;
+  padding: 24px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+.ag-icon-tones {
+  padding: 8px 12px;
+  border-top: 1px solid var(--outline-variant);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ag-icon-tones > span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+}
+.ag-icon-tone-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mc-view .ag-tone-dot {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(25, 27, 35, .12);
+}
+.mc-view .ag-tone-dot.is-active {
+  border-color: var(--primary);
+  transform: scale(1.12);
 }
 
 @media (max-width: 760px) {

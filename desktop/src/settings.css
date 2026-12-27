@@ -215,6 +215,28 @@
   font-family: var(--font-mono);
   font-size: 12px;
 }
+.settings-desktop-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--primary-container);
+  border: 1px solid rgba(0, 74, 198, .16);
+}
+.settings-desktop-banner-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.settings-desktop-banner-info strong {
+  color: var(--on-primary-container);
+}
+.settings-desktop-banner-info small {
+  color: var(--on-surface-strong);
+}
 
 /* Character Wardrobe Grid */
 .wardrobe {

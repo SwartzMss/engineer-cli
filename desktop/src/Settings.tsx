@@ -171,6 +171,16 @@ export function Settings({
   const [update, setUpdate] = useState("");
   const [updatesInfo, setUpdatesInfo] = useState<Updates | null>(null);
   const [registryDraft, setRegistryDraft] = useState("");
+  const [desktopCheck, setDesktopCheck] = useState<{
+    currentVersion: string;
+    latestVersion: string;
+    updateAvailable: boolean;
+    packageName: string;
+    registry?: string | null;
+    notes?: string;
+  } | null>(null);
+  const [desktopStatus, setDesktopStatus] = useState("");
+  const [desktopInstalling, setDesktopInstalling] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [navQuery, setNavQuery] = useState("");
@@ -255,6 +265,45 @@ export function Settings({
         refresh(n => n + 1);
       } catch (e) { setUpdate(String(e)); }
     });
+  }
+  function checkDesktop() {
+    void perform(async () => {
+      setDesktopStatus("正在从 npm 源检查桌面主程序版本…");
+      setDesktopCheck(null);
+      try {
+        const result = await invoke<{
+          currentVersion: string;
+          latestVersion: string;
+          updateAvailable: boolean;
+          packageName: string;
+          registry?: string | null;
+          notes?: string;
+        }>("check_desktop_update");
+        setDesktopCheck(result);
+        setDesktopStatus(
+          result.updateAvailable
+            ? `发现桌面端新版本 v${result.latestVersion}`
+            : `桌面主程序已是最新版本（v${result.currentVersion}）`,
+        );
+      } catch (e) {
+        setDesktopStatus(String(e));
+      }
+    });
+  }
+  function installDesktop() {
+    if (desktopInstalling || saving) return;
+    setDesktopInstalling(true);
+    setError("");
+    setDesktopStatus("正在下载更新包、校验哈希并原地替换，完成后将自动重启…");
+    void invoke<{ installedVersion: string; restarting: boolean }>("install_desktop_update")
+      .then(res => {
+        setDesktopStatus(`已安装 v${res.installedVersion}，正在重启桌面助手…`);
+      })
+      .catch(e => {
+        setError(String(e));
+        setDesktopStatus("");
+      })
+      .finally(() => setDesktopInstalling(false));
   }
 
   const activeChar = prefs?.character ?? "robot";
@@ -492,7 +541,42 @@ export function Settings({
                 </section>
 
                 <section className="settings-section">
-                  <h3>CLI 自动更新</h3>
+                  <h3>桌面主程序更新</h3>
+                  <div className="panel">
+                    <Row
+                      title={`${activeName}桌面端 v${prefs.version}`}
+                      hint="包名：@swartzmss/engineer-assistant-win32-x64，共用下方 npm 更新源，下载校验后原地替换并自动重启">
+                      <button
+                        type="button"
+                        className="action"
+                        disabled={saving || desktopInstalling}
+                        onClick={checkDesktop}>
+                        检查更新
+                      </button>
+                    </Row>
+                    {desktopCheck?.updateAvailable && (
+                      <div className="option option-stack">
+                        <div className="settings-desktop-banner">
+                          <div className="settings-desktop-banner-info">
+                            <strong>发现新版本 v{desktopCheck.latestVersion}</strong>
+                            <small>{desktopCheck.notes || "包含最新功能与修复，升级过程将完整保留本机聊天、智能体与自动化数据。"}</small>
+                          </div>
+                          <button
+                            type="button"
+                            className="mc-btn-primary"
+                            disabled={desktopInstalling || saving}
+                            onClick={installDesktop}>
+                            {desktopInstalling ? "正在升级…" : "下载并重启升级"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {desktopStatus && <p className="settings-update-note" role="status">{desktopStatus}</p>}
+                </section>
+
+                <section className="settings-section">
+                  <h3>CLI 与共享 npm 更新源</h3>
                   <div className="panel">
                     {updatesInfo ? <>
                       <Row title="更新策略" hint="控制后台检查与自动升级行为">
@@ -509,7 +593,7 @@ export function Settings({
                       <div className="option option-stack">
                         <div>
                           <strong>npm 更新源（Registry）</strong>
-                          <small>留空沿用本机 npm 默认或作用域源；填入自定义地址后，检查与升级将优先使用该源</small>
+                          <small>同时用于 engineer-cli 与桌面主程序检查和升级；留空沿用本机 .npmrc 默认配置</small>
                         </div>
                         <div className="settings-registry-row">
                           <input
@@ -545,8 +629,8 @@ export function Settings({
                         <span className="settings-val">{updatesInfo.outcome ? outcomes[updatesInfo.outcome] ?? updatesInfo.outcome : "暂无记录"}{updatesInfo.latest && " · " + updatesInfo.latest}</span>
                       </Row>
                     </> : <div className="option"><p role="status">读取中…</p></div>}
-                    <Row title="手动检查" hint="仅检查最新可用版本，不自动安装">
-                      <button type="button" className="action" onClick={check}>检查更新</button>
+                    <Row title="手动检查 CLI" hint="仅检查最新可用版本，不自动安装">
+                      <button type="button" className="action" onClick={check}>检查 CLI 更新</button>
                     </Row>
                   </div>
                   {update && <p className="settings-update-note" role="status">{update}</p>}
