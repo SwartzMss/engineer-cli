@@ -548,6 +548,9 @@ export function Automation({
   const [streamTools, setStreamTools] = useState<string[]>([]);
   const [streamText, setStreamText] = useState("");
   const [deleting, setDeleting] = useState<Task | null>(null);
+  const [deletingRun, setDeletingRun] = useState<Run | null>(null);
+  const [deletingFeedMsg, setDeletingFeedMsg] = useState<FeedMessage | null>(null);
+  const [clearingHistoryTask, setClearingHistoryTask] = useState<Task | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -657,9 +660,9 @@ export function Automation({
     void command<Run[]>("history", selectedTaskId, 0).then(list => {
       if (!live) return;
       setRuns(old => {
-        if (!switchedTask && old.length > list.length) {
-          const seen = new Set(list.map(r => r.id));
-          return [...list, ...old.filter(r => !seen.has(r.id))];
+        if (!switchedTask && list.length >= 30 && old.length > list.length) {
+          const tailId = list[list.length - 1].id;
+          return [...list, ...old.filter(r => r.id < tailId)];
         }
         return list;
       });
@@ -669,7 +672,7 @@ export function Automation({
         setExpandedRunId(activeLive?.id ?? (list[0]?.id ?? null));
       } else if (activeLive && expandedRunRef.current === null) {
         setExpandedRunId(activeLive.id);
-      } else if (list.length === 0) {
+      } else if (expandedRunRef.current !== null && !list.some(r => r.id === expandedRunRef.current) && list.length < 30) {
         setExpandedRunId(null);
         setDetail(undefined);
       }
@@ -723,6 +726,9 @@ export function Automation({
         setExpandedMsgId(null);
         setExpandedRunId(null);
       }
+      if (action === "delete") {
+        setDeletingFeedMsg(null);
+      }
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -769,7 +775,24 @@ export function Automation({
         setSelectedTaskId(null);
         setNotice("已删除自动化规则");
       }
-      reload(x => x + 1);
+      if (action === "delete-run") {
+        setDeletingRun(null);
+        setRuns(old => old.filter(r => r.id !== id));
+        if (expandedRunId === id) {
+          setExpandedRunId(null);
+          setDetail(undefined);
+        }
+      }
+      if (action === "clear-history") {
+        setClearingHistoryTask(null);
+        setRuns(old => old.filter(r => r.finished == null));
+        setHasMoreRuns(false);
+        setExpandedRunId(null);
+        setDetail(undefined);
+      }
+      if (action !== "delete-run" && action !== "clear-history") {
+        reload(x => x + 1);
+      }
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -797,6 +820,7 @@ export function Automation({
   });
   const selectedAgent = selectedTask?.spec.kind === "ai" ? personaAgent(selectedTask.spec.persona) : undefined;
   const failedRunCount = runs.filter(r => r.status === "failed" || r.status === "interrupted").length;
+  const finishedRunCount = runs.filter(r => r.finished != null).length;
   const liveRunCount = runs.filter(r => r.status === "running" || r.status === "waiting").length;
   const visibleRuns = runFilter === "failed"
     ? runs.filter(r => r.status === "failed" || r.status === "interrupted")
@@ -967,7 +991,7 @@ export function Automation({
                           {msg.read && <button type="button" className="mc-btn-ghost" disabled={busy}
                             onClick={() => void feedAction("unread", msg.id)}>标为未读</button>}
                           <button type="button" className="mc-btn-ghost danger" disabled={busy}
-                            onClick={() => void feedAction("delete", msg.id)}>删除</button>
+                            onClick={() => setDeletingFeedMsg(msg)}>删除</button>
                         </div>
                       </div>
 
@@ -1105,12 +1129,16 @@ export function Automation({
                   <span className="auto-sec-title">运行历史 <small>{runs.length}</small></span>
                   {liveRunCount > 0 && <span className="mc-pill info"><span className="mc-dot running" />进行中 {liveRunCount}</span>}
                 </div>
-                {runs.length > 0 && failedRunCount > 0 && <div className="mc-seg inline" role="group" aria-label="筛选运行历史">
-                  <button type="button" aria-pressed={runFilter === "all"} onClick={() => setRunFilter("all")}>全部</button>
-                  <button type="button" aria-pressed={runFilter === "failed"} onClick={() => setRunFilter("failed")}>
-                    失败<em>{failedRunCount}</em>
-                  </button>
-                </div>}
+                <div className="auto-sec-title-group">
+                  {runs.length > 0 && failedRunCount > 0 && <div className="mc-seg inline" role="group" aria-label="筛选运行历史">
+                    <button type="button" aria-pressed={runFilter === "all"} onClick={() => setRunFilter("all")}>全部</button>
+                    <button type="button" aria-pressed={runFilter === "failed"} onClick={() => setRunFilter("failed")}>
+                      失败<em>{failedRunCount}</em>
+                    </button>
+                  </div>}
+                  {finishedRunCount > 0 && <button type="button" className="mc-btn-ghost danger" disabled={busy}
+                    onClick={() => setClearingHistoryTask(selectedTask)}>清空历史</button>}
+                </div>
               </div>
 
               {runs.length === 0 ? <div className="auto-history-empty">
@@ -1153,8 +1181,13 @@ export function Automation({
                           <span>触发时间：{stamp(runDetail.started)}</span>
                           <span>方式：{runDetail.manual ? "手动触发" : "定时计划"}</span>
                           <span>耗时：{durationText(runDetail.started, runDetail.finished)}</span>
-                          {runDetail.finished == null && <button type="button" className="mc-btn-danger auto-inline-stop" disabled={busy}
-                            onClick={() => void act("stop", runDetail.id)}>停止执行</button>}
+                          {runDetail.finished == null ? (
+                            <button type="button" className="mc-btn-danger auto-inline-stop" disabled={busy}
+                              onClick={() => void act("stop", runDetail.id)}>停止执行</button>
+                          ) : (
+                            <button type="button" className="mc-btn-ghost danger auto-inline-stop" disabled={busy}
+                              onClick={() => setDeletingRun(runDetail)}>删除记录</button>
+                          )}
                         </div>
 
                         {runTools.length > 0 && <div className="aSteps">
@@ -1224,6 +1257,48 @@ export function Automation({
       onClose={() => { setModalMode(null); setError(""); }}
       onSave={s => void act("save", modalMode === "new" ? 0 : modalMode.id, s)}
     />}
+
+    {deletingRun && <div className="confirm-backdrop" onClick={() => !busy && setDeletingRun(null)}>
+      <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="del-run-title" onClick={e => e.stopPropagation()}>
+        <div className="confirm-head">
+          <h2 id="del-run-title">要删除这条运行记录吗？</h2>
+          <button type="button" className="confirm-close" disabled={busy} aria-label="关闭" onClick={() => setDeletingRun(null)}><CloseIcon /></button>
+        </div>
+        <p className="confirm-desc">{`将永久删除 ${stamp(deletingRun.started)} 的运行记录及关联动态，删除后无法恢复。`}</p>
+        <div className="confirm-actions">
+          <button type="button" className="confirm-cancel" disabled={busy} onClick={() => setDeletingRun(null)}>取消</button>
+          <button type="button" className="confirm-delete" disabled={busy} onClick={() => void act("delete-run", deletingRun.id)}>删除</button>
+        </div>
+      </div>
+    </div>}
+
+    {deletingFeedMsg && <div className="confirm-backdrop" onClick={() => !busy && setDeletingFeedMsg(null)}>
+      <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="del-feed-title" onClick={e => e.stopPropagation()}>
+        <div className="confirm-head">
+          <h2 id="del-feed-title">要删除这条动态吗？</h2>
+          <button type="button" className="confirm-close" disabled={busy} aria-label="关闭" onClick={() => setDeletingFeedMsg(null)}><CloseIcon /></button>
+        </div>
+        <p className="confirm-desc">{`将从最新动态中移除「${deletingFeedMsg.title}」，不影响规则的运行历史。`}</p>
+        <div className="confirm-actions">
+          <button type="button" className="confirm-cancel" disabled={busy} onClick={() => setDeletingFeedMsg(null)}>取消</button>
+          <button type="button" className="confirm-delete" disabled={busy} onClick={() => void feedAction("delete", deletingFeedMsg.id)}>删除</button>
+        </div>
+      </div>
+    </div>}
+
+    {clearingHistoryTask && <div className="confirm-backdrop" onClick={() => !busy && setClearingHistoryTask(null)}>
+      <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="clear-hist-title" onClick={e => e.stopPropagation()}>
+        <div className="confirm-head">
+          <h2 id="clear-hist-title">要清空运行历史吗？</h2>
+          <button type="button" className="confirm-close" disabled={busy} aria-label="关闭" onClick={() => setClearingHistoryTask(null)}><CloseIcon /></button>
+        </div>
+        <p className="confirm-desc">{`将删除「${clearingHistoryTask.spec.name}」全部已结束的运行记录及关联动态，不影响正在运行的任务。`}</p>
+        <div className="confirm-actions">
+          <button type="button" className="confirm-cancel" disabled={busy} onClick={() => setClearingHistoryTask(null)}>取消</button>
+          <button type="button" className="confirm-delete" disabled={busy} onClick={() => void act("clear-history", clearingHistoryTask.id)}>清空历史</button>
+        </div>
+      </div>
+    </div>}
 
     {deleting && <div className="confirm-backdrop" onClick={() => !busy && setDeleting(null)}>
       <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="del-auto-title" onClick={e => e.stopPropagation()}>

@@ -274,6 +274,18 @@ pub fn automation_action(
             }
             return Ok(data);
         }
+        "delete-run" => {
+            store::delete_run(&inner.db, id)?;
+            drop(inner);
+            changed(&app, None);
+            return Ok(Value::Null);
+        }
+        "clear-history" => {
+            let removed = store::clear_history(&inner.db, id)?;
+            drop(inner);
+            changed(&app, None);
+            return Ok(json!(removed));
+        }
         "stop" => {
             let active = inner.active.get_mut(&id).ok_or("执行已结束")?;
             if let Some(tx) = active.stop.take() {

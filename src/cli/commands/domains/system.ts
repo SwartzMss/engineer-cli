@@ -29,7 +29,8 @@ export function registerDomain(program: Command): void {
 
   const update = system
     .command("update")
-    .description("Check for and install a newer global npm version of engineer-cli.");
+    .description("Check for and install a newer global npm version of engineer-cli.")
+    .option("--registry <url>", "Custom npm registry URL to check and install from (overrides saved auto-update registry).");
 
   setCommandMetadata(update, {
     name: "system update",
@@ -39,7 +40,7 @@ export function registerDomain(program: Command): void {
 
   attachWriteCommandAction(update, async (context) => {
     const handler = await import("../../handlers/system/update.js");
-    return handler.handleUpdate(context);
+    return handler.handleUpdate(context, update.opts().registry);
   });
 
   for (const feature of ["auto-update", "telemetry"] as const) {
@@ -58,9 +59,14 @@ export function registerDomain(program: Command): void {
         : feature === "telemetry" ? "Stop collection and erase local counters." : "Stop automatic checks and installation.");
       if (feature === "telemetry" && change === "enable")
         action.option("--endpoint <url>", "HTTPS or internal HTTP /v1/usage URL (default: ENGINEER_CLI_TELEMETRY_ENDPOINT).");
+      if (feature === "auto-update")
+        action.option("--registry <url>", "Custom npm registry URL (pass empty string to clear and use npm default).");
       setCommandMetadata(action, { name: "system " + feature + " " + change, access: "write", writePolicy: "confirm" });
       attachWriteCommandAction(action, async () =>
-        (await import("../../handlers/system/settings.js")).operation(feature, change, action.opts().endpoint));
+        (await import("../../handlers/system/settings.js")).operation(feature, change, {
+          endpoint: action.opts().endpoint,
+          registry: action.opts().registry,
+        }));
     }
   }
 }

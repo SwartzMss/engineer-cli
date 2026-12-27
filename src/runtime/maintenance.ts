@@ -9,11 +9,32 @@ import type { Sample } from "./telemetry.js";
 
 const path = join(directory, "auto-update.json");
 const version: string = createRequire(import.meta.url)("../../package.json").version;
-interface Settings {
+export interface Settings {
   mode: "check" | "install" | "off";
+  registry?: string;
   checked?: number;
   latest?: string;
   outcome?: "checking" | "available" | "current" | "installed" | "failed";
+}
+
+export function normalizeRegistry(raw?: string): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new CliError("UPDATE_INVALID_REGISTRY", "Invalid npm registry URL.", {
+      hint: "Provide a valid http:// or https:// registry URL, or pass an empty string to use npm's default registry.",
+    });
+  }
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) {
+    throw new CliError("UPDATE_INVALID_REGISTRY", "Registry URL must be http:// or https:// without embedded credentials.", {
+      hint: "Configure authentication in ~/.npmrc instead of embedding credentials in the registry URL.",
+    });
+  }
+  return parsed.toString().replace(/\/+$/, "");
 }
 
 export async function settings(): Promise<Settings> {
@@ -22,12 +43,17 @@ export async function settings(): Promise<Settings> {
   const data = JSON.parse(bytes.toString());
   if (!["check", "install", "off"].includes(data?.mode))
     throw new CliError("AUTO_UPDATE_INVALID", "Invalid automatic update settings.");
+  if (data.registry !== undefined && typeof data.registry !== "string")
+    throw new CliError("AUTO_UPDATE_INVALID", "Invalid automatic update registry setting.");
   return data;
 }
 
-export async function configure(mode: Settings["mode"], commit: boolean) {
-  if (commit) await locked(path, () => replace(path, JSON.stringify({ mode })));
-  return { mode, intervalHours: 24 };
+export async function configure(mode: Settings["mode"], commit: boolean, registry?: string) {
+  const current: Settings = await settings().catch((): Settings => ({ mode: "check" }));
+  const nextRegistry = registry === undefined ? current.registry : normalizeRegistry(registry);
+  const next: Settings = nextRegistry ? { mode, registry: nextRegistry } : { mode };
+  if (commit) await locked(path, () => replace(path, JSON.stringify(next)));
+  return { mode, ...(nextRegistry ? { registry: nextRegistry } : {}), intervalHours: 24 };
 }
 
 async function reserve(manual: boolean) {
@@ -39,7 +65,7 @@ async function reserve(manual: boolean) {
     const state = await settings();
     const checked = Date.now();
     if (!manual && (state.mode === "off" || checked - (state.checked ?? 0) < day)) return;
-    await replace(path, JSON.stringify({ mode: state.mode, checked, outcome: "checking" }));
+    await replace(path, JSON.stringify({ ...state, checked, outcome: "checking" }));
     return checked;
   });
 }
@@ -55,7 +81,8 @@ export async function automaticUpdate(timeout: number) {
   const checked = await reserve(false);
   if (!checked) return false;
   try {
-    const update = await prepareUpdate(Math.min(timeout, 5000));
+    const current = await settings();
+    const update = await prepareUpdate(Math.min(timeout, 5000), current.registry);
     const state = await settings();
     const install = state.checked === checked && state.mode === "install" && update.plan.updateAvailable;
     const updated = install && (await update.install()).updated;
