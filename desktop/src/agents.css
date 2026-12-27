@@ -169,8 +169,8 @@
   transition: border-color 140ms ease-out, box-shadow 140ms ease-out, transform 140ms ease-out;
 }
 .ag-card:hover {
-  border-color: rgba(8, 119, 101, .45);
-  box-shadow: 0 8px 22px rgba(8, 119, 101, .08);
+  border-color: rgba(0, 74, 198, .35);
+  box-shadow: 0 6px 18px rgba(0, 74, 198, .07);
   transform: translateY(-1px);
 }
 .ag-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
@@ -282,7 +282,7 @@
   line-height: 1.5;
 }
 .ag-page .ag-starter-chip:hover {
-  border-color: rgba(8, 119, 101, .45);
+  border-color: rgba(0, 74, 198, .35);
   background: var(--primary-container);
   color: var(--on-primary-container);
 }
@@ -413,7 +413,7 @@
 }
 .ag-modal-form :is(input, textarea, select):focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(8, 119, 101, .09);
+  box-shadow: 0 0 0 3px rgba(0, 74, 198, .10);
   outline: none;
 }
 .ag-modal-form textarea { resize: vertical; }
@@ -530,7 +530,7 @@
   background: var(--surface-muted);
 }
 .mc-view .ag-skill-opt.is-selected {
-  background: #f3f4f6;
+  background: var(--primary-container);
 }
 .ag-skill-check {
   width: 15px;

@@ -89,19 +89,36 @@ function Pet() {
       if (!ctx) return;
       ctx.drawImage(img, 0, 0, 64, 64);
       const rgba = Array.from(ctx.getImageData(0, 0, 64, 64).data);
-      let trayRgba: number[] | undefined;
+      let trayFrames: number[][] | undefined;
       if (hasAlert) {
-        ctx.beginPath();
-        ctx.arc(49, 15, 13.5, 0, Math.PI * 2);
-        ctx.fillStyle = "#ffffff";
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(49, 15, 10.5, 0, Math.PI * 2);
-        ctx.fillStyle = alertLevel === "urgent" ? "#ff9500" : "#ff3b30";
-        ctx.fill();
-        trayRgba = Array.from(ctx.getImageData(0, 0, 64, 64).data);
+        const dotColor = alertLevel === "urgent" ? "#ff9500" : "#ff3b30";
+        // 4-frame lively bounce so unread alerts stand out immediately in the Windows system tray.
+        const poses = [
+          { dy: 10, sx: 1.06, sy: 0.88, rot: 0, dotR: 9.5 },
+          { dy: -8, sx: 0.94, sy: 1.06, rot: -0.09, dotR: 11 },
+          { dy: -5, sx: 0.98, sy: 1.02, rot: 0.09, dotR: 10.5 },
+          { dy: 6, sx: 1.04, sy: 0.92, rot: 0, dotR: 9.5 },
+        ];
+        trayFrames = poses.map(({ dy, sx, sy, rot, dotR }) => {
+          ctx.clearRect(0, 0, 64, 64);
+          ctx.save();
+          ctx.translate(32, 34 + dy);
+          ctx.rotate(rot);
+          ctx.scale(sx, sy);
+          ctx.drawImage(img, -27, -27, 54, 54);
+          ctx.restore();
+          ctx.beginPath();
+          ctx.arc(50, 14, dotR + 2.8, 0, Math.PI * 2);
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(50, 14, dotR, 0, Math.PI * 2);
+          ctx.fillStyle = dotColor;
+          ctx.fill();
+          return Array.from(ctx.getImageData(0, 0, 64, 64).data);
+        });
       }
-      void invoke("sync_character_icon", { rgba, trayRgba, width: 64, height: 64 }).catch(console.error);
+      void invoke("sync_character_icon", { rgba, trayFrames, width: 64, height: 64 }).catch(console.error);
     };
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(data);
     return () => { cancelled = true; };
