@@ -1,8 +1,9 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { AgentGlyph } from "./AgentGlyph";
 import type { ActiveChatRun, AgentProfile } from "./agentsStore";
 
-export type WorkspaceView = "chat" | "knowledge" | "agents" | "inbox" | "automation" | "settings";
+export type WorkspaceView = "chat" | "agents" | "inbox" | "automation" | "settings";
 export type Conversation = {
   id: number;
   title: string;
@@ -41,12 +42,6 @@ function InboxIcon() {
     <path d="M3 10.5h3.2l1.3 2h3l1.3-2H15M4 3.8h10l1.2 6.7v3.2a1.1 1.1 0 0 1-1.1 1.1H3.9a1.1 1.1 0 0 1-1.1-1.1v-3.2L4 3.8Z" />
   </svg>;
 }
-function BookIcon() {
-  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4.2 3.2A1.2 1.2 0 0 1 5.4 2h7.8a1.2 1.2 0 0 1 1.2 1.2v11.6a1.2 1.2 0 0 1-1.2 1.2H5.4a1.2 1.2 0 0 1-1.2-1.2V3.2Z" />
-    <path d="M7 6h4.5M7 9h4.5M7 12h3" />
-  </svg>;
-}
 function TeamIcon() {
   return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="2.8" y="4.5" width="12.4" height="9.2" rx="2.2" />
@@ -66,9 +61,9 @@ function AutopilotIcon() {
   </svg>;
 }
 function SettingsIcon() {
-  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="9" cy="9" r="2.4" />
-    <path d="M9 2.4v1.5M9 14.1v1.5M4.3 4.3l1.1 1.1M12.6 12.6l1.1 1.1M2.4 9h1.5M14.1 9h1.5M4.3 13.7l1.1-1.1M12.6 5.4l1.1-1.1" />
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+    <circle cx="12" cy="12" r="3" />
   </svg>;
 }
 function PinIcon() {
@@ -102,16 +97,19 @@ export function AppRail({
   view,
   unreadBadge,
   waitingBadge,
-  activeRunCount,
+  unreadChatCount,
+  waitingChatCount,
   navigate,
 }: {
   view: WorkspaceView;
   unreadBadge: number;
   waitingBadge: number;
-  activeRunCount: number;
+  unreadChatCount: number;
+  waitingChatCount: number;
   navigate: (page: string) => void;
 }) {
   const inboxCount = waitingBadge > 0 ? waitingBadge : unreadBadge;
+  const chatCount = waitingChatCount > 0 ? waitingChatCount : unreadChatCount;
   return <aside className="app-rail" aria-label="主导航栏">
     <div className="rail-top">
       <button type="button" className="rail-btn" aria-current={view === "inbox" ? "page" : undefined}
@@ -122,11 +120,6 @@ export function AppRail({
         </span>}
       </button>
 
-      <button type="button" className="rail-btn" aria-current={view === "knowledge" ? "page" : undefined}
-        title="知识库" aria-label="知识库" onClick={() => navigate("knowledge")}>
-        <BookIcon />
-      </button>
-
       <button type="button" className="rail-btn" aria-current={view === "agents" ? "page" : undefined}
         title="团队" aria-label="团队" onClick={() => navigate("agents")}>
         <TeamIcon />
@@ -135,7 +128,9 @@ export function AppRail({
       <button type="button" className="rail-btn" aria-current={view === "chat" ? "page" : undefined}
         title="聊天" aria-label="聊天" onClick={() => navigate("chat")}>
         <ChatIcon />
-        {activeRunCount > 0 && <span className="rail-badge">{activeRunCount}</span>}
+        {chatCount > 0 && <span className={"rail-badge" + (waitingChatCount > 0 ? " warn" : "")}>
+          {chatCount > 99 ? "99+" : chatCount}
+        </span>}
       </button>
 
       <button type="button" className="rail-btn" aria-current={view === "automation" ? "page" : undefined}
@@ -157,26 +152,31 @@ export function AppRail({
 export function ChatThreadList({
   agents,
   activeRuns,
+  unreadChatIds,
   current,
   currentRunKey,
   refreshKey,
   open,
   openRun,
-  createNew,
+  onPickAgent,
   removed,
 }: {
   agents: AgentProfile[];
   activeRuns: ActiveChatRun[];
+  unreadChatIds: number[];
   current?: number;
   currentRunKey?: string;
   refreshKey: number;
   open: (c: Conversation) => Promise<void>;
   openRun: (run: ActiveChatRun) => Promise<void>;
-  createNew: () => void;
+  onPickAgent: (agent: AgentProfile) => void;
   removed: () => void;
 }) {
   const [items, setItems] = useState<Conversation[]>([]);
   const [search, setSearch] = useState("");
+  const [pickerPos, setPickerPos] = useState<{ left: number; top: number } | null>(null);
+  const [pickerQuery, setPickerQuery] = useState("");
+  const plusBtnRef = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [renaming, setRenaming] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<Conversation | null>(null);
@@ -191,6 +191,51 @@ export function ChatThreadList({
       .catch(e => { if (live) setError(String(e)); });
     return () => { live = false; };
   }, [refreshKey]);
+
+  useEffect(() => {
+    if (!pickerPos) return;
+    function dismiss(e: Event) {
+      if (e.type === "keydown" && (e as KeyboardEvent).key !== "Escape") return;
+      if (e.type === "pointerdown") {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest(".agent-picker-popover") || target?.closest(".agent-picker-trigger")) return;
+      }
+      setPickerPos(null);
+      setPickerQuery("");
+    }
+    window.addEventListener("pointerdown", dismiss);
+    window.addEventListener("keydown", dismiss);
+    window.addEventListener("blur", dismiss);
+    window.addEventListener("resize", dismiss);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("keydown", dismiss);
+      window.removeEventListener("blur", dismiss);
+      window.removeEventListener("resize", dismiss);
+    };
+  }, [pickerPos]);
+
+  function togglePicker() {
+    if (pickerPos) {
+      setPickerPos(null);
+      setPickerQuery("");
+      return;
+    }
+    const rect = plusBtnRef.current?.getBoundingClientRect();
+    const popWidth = 252;
+    const left = rect
+      ? Math.max(8, Math.min(rect.left - 12, window.innerWidth - popWidth - 12))
+      : 220;
+    const top = rect ? rect.bottom + 6 : 52;
+    setPickerQuery("");
+    setPickerPos({ left, top });
+  }
+
+  function selectAgentForNewChat(agent: AgentProfile) {
+    setPickerPos(null);
+    setPickerQuery("");
+    onPickAgent(agent);
+  }
 
   useEffect(() => {
     if (!menu) return;
@@ -231,9 +276,13 @@ export function ChatThreadList({
     setItems(await history<Conversation[]>("list"));
   }
 
+  function findAgent(personaId?: string) {
+    const id = personaId || "general";
+    return agents.find(a => a.id === id) ?? agents[0];
+  }
+
   function agentName(personaId?: string) {
-    if (!personaId || personaId === "general") return "";
-    return agents.find(a => a.id === personaId)?.name ?? "";
+    return findAgent(personaId)?.name ?? "Mika";
   }
 
   function openMenu(e: MouseEvent, chat: Conversation) {
@@ -304,11 +353,27 @@ export function ChatThreadList({
       .filter(s => s.entries.length > 0),
   ];
 
+  const pickerQ = pickerQuery.trim().toLowerCase();
+  const pickerAgents = agents.filter(a =>
+    !pickerQ ||
+    a.name.toLowerCase().includes(pickerQ) ||
+    a.role.toLowerCase().includes(pickerQ) ||
+    a.skills.some(s => s.toLowerCase().includes(pickerQ)),
+  );
+
   return <div className="mc-list-pane">
     <div className="mc-pane-head">
       <h1>聊天</h1>
       <div className="mc-pane-head-actions">
-        <button type="button" className="mc-icon-btn" title="新建对话" aria-label="新建对话" onClick={createNew}>
+        <button
+          ref={plusBtnRef}
+          type="button"
+          className={"mc-icon-btn agent-picker-trigger" + (pickerPos ? " is-open" : "")}
+          title="选择智能体新建对话"
+          aria-label="选择智能体新建对话"
+          aria-expanded={!!pickerPos}
+          aria-haspopup="menu"
+          onClick={togglePicker}>
           <PlusIcon />
         </button>
       </div>
@@ -321,17 +386,23 @@ export function ChatThreadList({
       {filteredRuns.length > 0 && <>
         <div className="mc-list-group">进行中 · {filteredRuns.length}</div>
         {filteredRuns.map(run => {
-          const roleLabel = agents.find(a => a.id === run.persona)?.name ?? "通用助手";
+          const ag = findAgent(run.persona);
+          const roleLabel = ag?.name ?? "Mika";
           const isCurrent = (currentRunKey && currentRunKey === run.runKey) || (run.conversation != null && current === run.conversation);
-          return <button type="button" key={run.runKey} className={"mc-row" + (isCurrent ? " is-active" : "")}
+          return <button type="button" key={run.runKey} className={"mc-row thread-rich-row" + (isCurrent ? " is-active" : "")}
             onClick={() => void perform(() => openRun(run))}>
-            <div className="mc-row-top">
-              <div className="mc-row-title-wrap">
+            <div className="thread-row-inner">
+              <span className="mc-roster-avatar-wrap">
+                <AgentGlyph id={ag?.id ?? "general"} avatar={ag?.avatar ?? "teal"} size="sm" />
                 <span className={"mc-dot " + (run.approval ? "waiting" : "running")} />
-                <span className="mc-row-title">{run.title || run.question}</span>
+              </span>
+              <div className="thread-row-body">
+                <div className="mc-row-top">
+                  <span className="mc-row-title">{run.title || run.question}</span>
+                </div>
+                <span className="mc-row-sub">{roleLabel}{run.approval ? " · 待确认" : " · 运行中"}</span>
               </div>
             </div>
-            <span className="mc-row-sub">{roleLabel}{run.approval ? " · 待确认" : " · 运行中"}</span>
           </button>;
         })}
       </>}
@@ -339,7 +410,8 @@ export function ChatThreadList({
       {sections.map(section => <div key={section.label} className="thread-sec">
         <div className="mc-list-group">{section.label}</div>
         {section.entries.map(c => {
-          const roleLabel = agentName(c.persona);
+          const ag = findAgent(c.persona);
+          const roleLabel = ag?.name ?? "Mika";
           return <div
             key={c.id}
             className={"thread-item" + (c.id === current ? " is-active" : "") + (menu?.chat.id === c.id ? " menu-open" : "")}
@@ -355,14 +427,22 @@ export function ChatThreadList({
                 onBlur={() => void commitRename(c)}
                 onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); setRenaming(null); } }}
               />
-            </form> : <button type="button" className={"mc-row" + (c.id === current ? " is-active" : "")} disabled={busy}
-              title={`${c.title}${roleLabel ? ` · ${roleLabel}` : ""} · 右键可置顶、重命名或删除`}
+            </form> : <button type="button" className={"mc-row thread-rich-row" + (c.id === current ? " is-active" : "")} disabled={busy}
+              title={`${c.title} · ${roleLabel} · 右键可置顶、重命名或删除`}
               onClick={() => void perform(() => open(c))}>
-              <div className="mc-row-top">
-                <span className="mc-row-title">{c.title}</span>
-                <span className="mc-row-meta">{formatTime(c.updated, section.earlier || group(c.updated) === "更早")}</span>
+              <div className="thread-row-inner">
+                <span className="mc-roster-avatar-wrap">
+                  <AgentGlyph id={ag?.id ?? "general"} avatar={ag?.avatar ?? "teal"} size="sm" />
+                  {unreadChatIds.includes(c.id) && <span className="mc-dot unread" />}
+                </span>
+                <div className="thread-row-body">
+                  <div className="mc-row-top">
+                    <span className="mc-row-title">{c.title}</span>
+                    <span className="mc-row-meta">{formatTime(c.updated, section.earlier || group(c.updated) === "更早")}</span>
+                  </div>
+                  <span className="mc-row-sub">{roleLabel}</span>
+                </div>
               </div>
-              {roleLabel && <span className="mc-row-sub">{roleLabel}</span>}
             </button>}
           </div>;
         })}
@@ -372,6 +452,42 @@ export function ChatThreadList({
         <p>{q ? "未找到匹配的会话" : "暂无历史会话"}</p>
       </div>}
     </div>
+
+    {pickerPos && <div className="agent-picker-popover" role="menu" aria-label="选择智能体发起对话"
+      style={{ left: pickerPos.left, top: pickerPos.top }}>
+      <div className="agent-picker-head">
+        <input
+          autoFocus
+          type="search"
+          className="agent-picker-search"
+          placeholder="搜索智能体..."
+          value={pickerQuery}
+          onChange={e => setPickerQuery(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === "Enter" && pickerAgents.length > 0) {
+              e.preventDefault();
+              selectAgentForNewChat(pickerAgents[0]);
+            }
+          }}
+        />
+      </div>
+      <div className="agent-picker-group">我的智能体</div>
+      <div className="agent-picker-list">
+        {pickerAgents.length > 0 ? pickerAgents.map(a => <button
+          type="button"
+          key={a.id}
+          role="menuitem"
+          className="agent-picker-item"
+          onClick={() => selectAgentForNewChat(a)}>
+          <span className="mc-roster-avatar-wrap">
+            <AgentGlyph id={a.id} avatar={a.avatar} size="sm" />
+            <span className="mc-dot ready" />
+          </span>
+          <span className="agent-picker-name">{a.name}</span>
+          {a.id === "general" && <span className="agent-picker-tag">默认</span>}
+        </button>) : <div className="agent-picker-empty">未找到匹配的智能体</div>}
+      </div>
+    </div>}
 
     {deleting && <div className="confirm-backdrop" onClick={() => !busy && setDeleting(null)}>
       <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="del-chat-title"

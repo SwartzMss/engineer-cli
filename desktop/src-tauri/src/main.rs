@@ -25,6 +25,12 @@ fn valid_page(page: &str) -> Result<(), String> {
         {
             Ok(())
         }
+        name if name
+            .strip_prefix("chat-")
+            .is_some_and(|n| n.parse::<u64>().is_ok()) =>
+        {
+            Ok(())
+        }
         _ => Err("未知页面".into()),
     }
 }
@@ -135,6 +141,10 @@ fn main() {
             cli::cli_personality_html,
             cli::open_local_artifact,
             cli::pick_folder,
+            cli::pick_files,
+            cli::save_pasted_image,
+            cli::detect_trae_skills,
+            cli::read_trae_skill_doc,
             show_status,
             context_menu,
             automation::monitor_ready,
@@ -151,7 +161,6 @@ fn main() {
             let menu = MenuBuilder::new(app)
                 .text("chat", "对话")
                 .text("agents", "团队")
-                .text("knowledge", "知识库")
                 .text("automation", "自动化")
                 .text("inbox", "收件箱")
                 .separator()

@@ -8,13 +8,10 @@ import { Inbox } from "./Inbox";
 import { Automation } from "./Automation";
 import { Settings, isSettingsTab, type SettingsTab } from "./Settings";
 import { Agents, type TeamSection } from "./Agents";
-import { Knowledge } from "./Knowledge";
 import {
   listAgents,
-  listKnowledgeDocs,
   type ActiveChatRun,
   type AgentProfile,
-  type KnowledgeDoc,
 } from "./agentsStore";
 import "./multica.css";
 import "./chat.css";
@@ -36,23 +33,24 @@ const emptyAlerts: Alerts = { quiet: false, unread: 0, waiting: 0, failed: false
 
 function parseRoute(raw: string): {
   view: WorkspaceView;
+  chatId?: number;
   settingsTab?: SettingsTab;
   teamSection?: TeamSection;
   automationTarget?: string;
 } {
   if (!raw || raw === "chat") return { view: "chat" };
+  const chatMatch = /^chat-(\d+)$/.exec(raw);
+  if (chatMatch) return { view: "chat", chatId: Number(chatMatch[1]) };
   if (raw === "agents" || raw === "workbench") return { view: "agents", teamSection: "all" };
   if (raw === "skills") return { view: "agents", teamSection: "skills" };
   if (raw === "preferences" || raw === "memory") return { view: "agents", teamSection: "memory" };
   if (raw === "runtime") return { view: "agents", teamSection: "runtime" };
-  if (raw === "knowledge" || raw === "docs") return { view: "knowledge" };
   if (raw === "inbox") return { view: "inbox" };
   if (raw === "automation" || /^run-\d+$/.test(raw)) {
     return { view: "automation", automationTarget: raw };
   }
-  if (raw === "settings" || raw === "capabilities") {
-    return { view: "settings", settingsTab: raw === "capabilities" ? "about" : "general" };
-  }
+  if (raw === "settings") return { view: "settings", settingsTab: "general" };
+  if (raw === "capabilities") return { view: "settings", settingsTab: "capabilities" };
   if (isSettingsTab(raw)) return { view: "settings", settingsTab: raw };
   return { view: "chat" };
 }
@@ -66,17 +64,19 @@ export function Workspace() {
   const [automationTarget, setAutomationTarget] = useState(() => ({ name: initial.automationTarget ?? "automation" }));
   const [alerts, setAlerts] = useState<Alerts>(emptyAlerts);
   const [agents, setAgents] = useState<AgentProfile[]>([]);
-  const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
   const [activeRuns, setActiveRuns] = useState<ActiveChatRun[]>([]);
+  const [unreadChats, setUnreadChats] = useState<number[]>([]);
   const [historyVersion, setHistoryVersion] = useState(0);
   const chatRef = useRef<ChatHandle>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  const markChatRead = useCallback((id: number) => {
+    setUnreadChats(old => (old.includes(id) ? old.filter(x => x !== id) : old));
+  }, []);
 
   const reloadAgents = useCallback(async () => {
     try { setAgents(await listAgents()); } catch {}
-  }, []);
-
-  const reloadDocs = useCallback(async () => {
-    try { setDocs(await listKnowledgeDocs()); } catch {}
   }, []);
 
   const reloadActiveRuns = useCallback(async () => {
@@ -89,13 +89,18 @@ export function Workspace() {
     if (parsed.teamSection) setTeamSection(parsed.teamSection);
     if (parsed.automationTarget) setAutomationTarget({ name: parsed.automationTarget });
     setView(parsed.view);
+    if (parsed.chatId != null) {
+      void chatRef.current?.openConversationById(parsed.chatId);
+    }
   }, []);
 
   useEffect(() => {
     void reloadAgents();
-    void reloadDocs();
     void reloadActiveRuns();
-  }, [reloadAgents, reloadDocs, reloadActiveRuns]);
+    if (initial.chatId != null) {
+      void chatRef.current?.openConversationById(initial.chatId);
+    }
+  }, [reloadAgents, reloadActiveRuns]);
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -121,6 +126,16 @@ export function Workspace() {
         };
       }));
     });
+    const chatFinished = win.listen<{ runKey: string; conversation?: number | null; error?: string }>("chat-finished", ({ payload }) => {
+      if (!payload || payload.conversation == null) return;
+      const viewing = viewRef.current === "chat"
+        && document.hasFocus()
+        && Boolean(chatRef.current?.isViewingRun(payload.runKey, payload.conversation));
+      if (!viewing) {
+        const cid = payload.conversation;
+        setUnreadChats(old => (old.includes(cid) ? old : [...old, cid]));
+      }
+    });
     void invoke<Alerts>("inbox_state")
       .then(s => setAlerts({ quiet: !!s.quiet, unread: s.unread ?? 0, waiting: s.waiting ?? 0, failed: !!s.failed }))
       .catch(() => {});
@@ -129,6 +144,7 @@ export function Workspace() {
       void alertListener.then(stop => stop());
       void chatsChanged.then(stop => stop());
       void chatStream.then(stop => stop());
+      void chatFinished.then(stop => stop());
     };
   }, [navigate, reloadActiveRuns]);
 
@@ -137,19 +153,16 @@ export function Workspace() {
     chatRef.current?.startWithAgent(agent);
   }
 
-  function chatWithDoc(doc: KnowledgeDoc) {
-    setView("chat");
-    chatRef.current?.prefill(`请参考以下知识文档「${doc.title}」回答或协助处理我的需求：\n\n${doc.content}\n\n我的需求：`);
-  }
-
   const unreadBadge = alerts.quiet ? 0 : alerts.unread;
+  const waitingChatCount = activeRuns.filter(r => !!r.approval).length;
 
   return <div className="chat-layout workspace">
     <AppRail
       view={view}
       unreadBadge={unreadBadge}
       waitingBadge={alerts.quiet ? 0 : alerts.waiting}
-      activeRunCount={activeRuns.length}
+      unreadChatCount={alerts.quiet ? 0 : unreadChats.length}
+      waitingChatCount={alerts.quiet ? 0 : waitingChatCount}
       navigate={navigate}
     />
 
@@ -158,31 +171,24 @@ export function Workspace() {
       <div className="stage-pane stage-chat" hidden={view !== "chat"}>
         <Chat
           ref={chatRef}
+          active={view === "chat"}
           character={character}
           agents={agents}
           activeRuns={activeRuns}
+          unreadChatIds={unreadChats}
           refreshKey={historyVersion}
           contextOpen={true}
           onNavigate={navigate}
           onHistorySaved={() => setHistoryVersion(v => v + 1)}
+          onReadConversation={markChatRead}
         />
       </div>
-
-      {view === "knowledge" && <div className="stage-pane">
-        <Knowledge
-          docs={docs}
-          contextOpen={true}
-          onDocsChanged={reloadDocs}
-          onChatWithDoc={chatWithDoc}
-        />
-      </div>}
 
       {view === "agents" && <div className="stage-pane">
         <Agents
           section={teamSection}
           onSectionChange={setTeamSection}
           agents={agents}
-          docs={docs}
           activeRuns={activeRuns}
           contextOpen={true}
           onAgentsChanged={reloadAgents}
@@ -198,10 +204,8 @@ export function Workspace() {
         <Automation target={automationTarget} agents={agents} contextOpen={true} onNavigate={navigate} />
       </div>}
 
-      {view === "settings" && <div className="stage-pane stage-scroll">
-        <div className="stage-container">
-          <Settings tab={settingsTab} onTabChange={setSettingsTab} />
-        </div>
+      {view === "settings" && <div className="stage-pane">
+        <Settings tab={settingsTab} onTabChange={setSettingsTab} />
       </div>}
     </div>
   </div>;

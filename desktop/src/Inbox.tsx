@@ -228,6 +228,15 @@ export function Inbox({
           <div className="mc-pane-head-actions">
             {unreadCount > 0 && <button type="button" className="mc-btn-ghost" disabled={saving}
               onClick={() => void act("read")}>全部已读</button>}
+            {filter === "all" && readCount > 0 && <button type="button" className="mc-btn-ghost danger" disabled={saving}
+              onClick={() => void act("clear-read")}>清空已读</button>}
+            <button type="button" className="mc-icon-btn" title="通知设置" aria-label="通知设置"
+              onClick={() => onNavigate("notifications")}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
+            </button>
           </div>
         </div>
         <div className="mc-list-tools">
@@ -273,23 +282,20 @@ export function Inbox({
 
       {/* Column 3: Detail Canvas */}
       <div className="mc-canvas">
-        <div className="mc-topbar">
+        {selected && <div className="mc-topbar">
           <div className="mc-topbar-left">
-            <h2>{selected ? selected.title : "收件箱"}</h2>
+            <h2>{selected.title}</h2>
             {status && <span className="mc-pill" data-state={status}>{statuses[status]}</span>}
           </div>
           <div className="mc-topbar-right">
-            {filter === "all" && readCount > 0 && <button type="button" className="mc-btn-ghost danger" disabled={saving}
-              onClick={() => void act("clear-read")}>清空已读</button>}
-            {selected && (!selected.read ? (
+            {!selected.read ? (
               <button type="button" className="mc-btn-secondary" disabled={saving} onClick={() => void act("read", selected.id)}>标为已读</button>
             ) : (
               <button type="button" className="mc-btn-ghost" disabled={saving} onClick={() => void act("unread", selected.id)}>标为未读</button>
-            ))}
-            {selected && <button type="button" className="mc-btn-ghost danger" disabled={saving} onClick={() => void act("delete", selected.id)}>删除</button>}
-            <button type="button" className="mc-btn-ghost" onClick={() => onNavigate("notifications")}>通知设置</button>
+            )}
+            <button type="button" className="mc-btn-ghost danger" disabled={saving} onClick={() => void act("delete", selected.id)}>删除</button>
           </div>
-        </div>
+        </div>}
 
         {error && <div className="mc-banner error" role="alert">{error}</div>}
 

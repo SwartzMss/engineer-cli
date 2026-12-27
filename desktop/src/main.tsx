@@ -22,14 +22,14 @@ document.addEventListener("contextmenu", event => {
 });
 
 type NoticeLevel = "info" | "warn" | "urgent";
-type Notice = { text: string; level: NoticeLevel };
+type Notice = { text: string; level: NoticeLevel; page?: string };
 type Alerts = { quiet: boolean; unread: number; waiting: number; failed: boolean };
 const emptyAlerts: Alerts = { quiet: false, unread: 0, waiting: 0, failed: false };
 
 function parseNotice(payload: Notice | string | null | undefined): Notice | null {
   if (!payload) return null;
   if (typeof payload === "string") return payload ? { text: payload, level: "info" } : null;
-  return payload.text ? { text: payload.text, level: payload.level ?? "info" } : null;
+  return payload.text ? { text: payload.text, level: payload.level ?? "info", page: payload.page } : null;
 }
 
 function playChime(level: NoticeLevel) {
@@ -161,7 +161,7 @@ function Pet() {
   const alertLabel = alerts.waiting > 0 ? "!" : alerts.unread > 9 ? "9+" : String(alerts.unread);
   const name = characters[character].name;
   const tooltip = notice
-    ? notice.text + " · 点击气泡查看消息中心"
+    ? notice.text + (notice.page?.startsWith("chat") ? " · 点击气泡查看对话" : " · 点击气泡查看消息中心")
     : hasAlert
       ? alerts.waiting > 0
         ? `${name} · ${alerts.waiting} 项待授权，点击角标查看`
@@ -190,11 +190,15 @@ function Pet() {
       onClick={event => {
         if (event.detail === 0 || !dragged.current) {
           const target = event.target as HTMLElement;
+          const clickedNotice = event.detail > 0
+            ? Boolean(target.closest(".notice"))
+            : Boolean(notice);
           const openInbox = event.detail > 0
             ? pressedInbox.current || Boolean(target.closest(".notice") || target.closest(".alert-badge"))
             : Boolean(notice);
           pressedInbox.current = false;
-          void invoke("show_status", { page: openInbox ? "inbox" : "chat" });
+          const dest = clickedNotice && notice?.page ? notice.page : openInbox ? "inbox" : "chat";
+          void invoke("show_status", { page: dest });
           setNotice(null);
         }
       }}>

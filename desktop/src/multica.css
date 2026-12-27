@@ -67,11 +67,130 @@
   border-radius: 7px;
   color: var(--on-surface-variant);
 }
-.mc-view .mc-icon-btn:hover:enabled {
+.mc-view .mc-icon-btn:hover:enabled,
+.mc-view .mc-icon-btn.is-open {
   background: rgba(17, 24, 39, .065);
   color: var(--on-surface);
 }
 .mc-view .mc-icon-btn svg { width: 15px; height: 15px; }
+
+/* Multica '+' Floating Agent Picker Popover */
+.agent-picker-popover {
+  position: fixed;
+  z-index: 60;
+  width: 252px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-card);
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(17, 24, 39, .12), 0 2px 6px rgba(17, 24, 39, .05);
+  overflow: hidden;
+  animation: picker-in 110ms ease-out;
+}
+@keyframes picker-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.agent-picker-head {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--outline-variant);
+}
+.agent-picker-search {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 4px 4px;
+  font-size: 13px;
+  color: var(--on-surface);
+  outline: none;
+}
+.agent-picker-search::placeholder { color: var(--on-surface-variant); }
+.agent-picker-group {
+  padding: 10px 14px 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+}
+.agent-picker-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 4px 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mc-view .agent-picker-item {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--on-surface);
+  cursor: pointer;
+}
+.mc-view .agent-picker-item:hover,
+.mc-view .agent-picker-item:focus-visible {
+  background: var(--surface-muted);
+  outline: none;
+}
+.agent-picker-item .ag-avatar.sm {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.agent-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.agent-picker-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--surface-muted);
+  color: var(--on-surface-variant);
+  flex: none;
+}
+.agent-picker-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
+/* Rich Chat Thread Row with Agent Avatar */
+.thread-rich-row {
+  padding: 8px 9px !important;
+}
+.thread-row-inner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.thread-row-inner .ag-avatar.sm {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.thread-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 
 .mc-list-tools {
   padding: 2px 10px 8px;
@@ -236,6 +355,12 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+.mc-topbar-left > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--on-surface-variant);
 }
 .mc-topbar h1, .mc-topbar h2 {
   margin: 0;

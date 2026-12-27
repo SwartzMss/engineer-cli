@@ -1,10 +1,10 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ChatThreadList, readTurns, type Conversation } from "./ChatHistory";
 import { Character, characters, type CharacterId } from "./characters";
 import { PermissionButton } from "./PermissionPicker";
-import { AgentGlyph } from "./Agents";
+import { AgentGlyph } from "./AgentGlyph";
 import { basename, extractArtifactPaths, openLocalArtifact } from "./artifacts";
 import type { ActiveChatRun, AgentProfile } from "./agentsStore";
 
@@ -22,35 +22,29 @@ type ChatFinishedEvent = {
 
 export type ChatHandle = {
   openConversation: (c: Conversation) => Promise<void>;
+  openConversationById: (id: number) => Promise<void>;
   openActiveRun: (run: ActiveChatRun) => Promise<void>;
+  isViewingRun: (runKey: string, conversation?: number | null) => boolean;
   startWithAgent: (agent: AgentProfile) => void;
   prefill: (text: string, agentId?: string) => void;
   reset: () => void;
 };
 
 const AGENT = "TRAE CLI";
-const LAST_REPO_KEY = "agents.lastRepo.v1";
-
-function loadLastRepo() {
-  try {
-    return localStorage.getItem(LAST_REPO_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function saveLastRepo(path: string) {
-  try {
-    if (path.trim()) localStorage.setItem(LAST_REPO_KEY, path.trim());
-  } catch {}
-}
 
 const icons = {
   send: "M12 20V4M5 11l7-7 7 7",
   stop: "M6 6h12v12H6z",
   folder: "M3 6.5A1.5 1.5 0 0 1 4.5 5h4l1.8 2H19.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11Z",
   file: "M6 3h7l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5",
+  paperclip: "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48",
+  image: "M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm4.5 4.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM20 15.5l-4.5-4.5-6.5 6.5",
+  close: "M6 6l12 12M18 6 6 18",
 };
+
+function isImagePath(path: string) {
+  return /\.(png|jpe?g|webp|gif|bmp)$/i.test(path);
+}
 
 function Icon({ name }: { name: keyof typeof icons }) {
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
@@ -80,29 +74,34 @@ function Message({ role, text, tools, onOpenError }: Entry & { onOpenError: (msg
 }
 
 export const Chat = forwardRef<ChatHandle, {
+  active: boolean;
   character: CharacterId;
   agents: AgentProfile[];
   activeRuns: ActiveChatRun[];
+  unreadChatIds: number[];
   refreshKey: number;
   contextOpen: boolean;
   onNavigate: (page: string) => void;
   onHistorySaved: () => void;
+  onReadConversation: (id: number) => void;
 }>(function Chat({
+  active,
   character,
   agents,
   activeRuns,
+  unreadChatIds,
   refreshKey,
   contextOpen,
-  onNavigate,
   onHistorySaved,
+  onReadConversation,
 }, ref) {
   const charName = characters[character].name;
   const [checked, setChecked] = useState(false);
   const [available, setAvailable] = useState(false);
   const [conversation, setConversation] = useState<number>();
   const [currentRunKey, setCurrentRunKey] = useState<string>();
+  const [sessionOpen, setSessionOpen] = useState(false);
   const [personaId, setPersonaId] = useState("general");
-  const [repo, setRepo] = useState(() => loadLastRepo());
   const [pickingFolder, setPickingFolder] = useState(false);
   const [readOnlyHistory, setReadOnlyHistory] = useState(false);
   const [before, setBefore] = useState(0);
@@ -111,12 +110,56 @@ export const Chat = forwardRef<ChatHandle, {
   const previousHeight = useRef(0);
   const [rows, setRows] = useState<Entry[]>([]);
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const [pickingFiles, setPickingFiles] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");
   const feed = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  const viewStateRef = useRef({ conversation, currentRunKey });
-  viewStateRef.current = { conversation, currentRunKey };
+  const viewStateRef = useRef({ conversation, currentRunKey, active, sessionOpen, readOnlyHistory, available });
+  viewStateRef.current = { conversation, currentRunKey, active, sessionOpen, readOnlyHistory, available };
+
+  function addAttachments(paths: string[]) {
+    const clean = paths.map(p => p.trim()).filter(Boolean);
+    if (!clean.length) return;
+    setAttachments(old => {
+      const merged = [...old];
+      for (const p of clean) {
+        if (!merged.includes(p) && merged.length < 12) merged.push(p);
+      }
+      return merged;
+    });
+  }
+
+  useEffect(() => {
+    const win = getCurrentWindow();
+    const stopDrop = win.onDragDropEvent(({ payload }) => {
+      const cur = viewStateRef.current;
+      if (!cur.active) {
+        setDragActive(false);
+        return;
+      }
+      if (payload.type === "enter" || payload.type === "over") {
+        setDragActive(true);
+      } else if (payload.type === "leave") {
+        setDragActive(false);
+      } else if (payload.type === "drop") {
+        setDragActive(false);
+        if (!payload.paths.length) return;
+        if (!cur.sessionOpen && cur.conversation == null) {
+          setSessionOpen(true);
+        }
+        if (cur.readOnlyHistory) {
+          setError("当前历史记录仅可查看，请先点击 + 新建对话后再拖入文件。");
+          return;
+        }
+        addAttachments(payload.paths);
+        requestAnimationFrame(() => input.current?.focus());
+      }
+    });
+    return () => { void stopDrop.then(off => off()); };
+  }, []);
 
   const currentAgent = agents.find(a => a.id === personaId) ?? agents[0];
   const liveRun = activeRuns.find(r =>
@@ -192,10 +235,11 @@ export const Chat = forwardRef<ChatHandle, {
       setRows(old => [...entries, ...old]);
     } else {
       setConversation(c.id);
+      setSessionOpen(true);
+      onReadConversation(c.id);
       const activeForConv = activeRuns.find(r => r.conversation === c.id);
       setCurrentRunKey(activeForConv?.runKey);
       setPersonaId(c.persona || "general");
-      if (c.repo) setRepo(c.repo);
       setReadOnlyHistory(c.agent !== AGENT);
       setRows(entries);
       setRestoring(!activeForConv);
@@ -206,12 +250,13 @@ export const Chat = forwardRef<ChatHandle, {
 
   async function openActiveRun(run: ActiveChatRun) {
     setError("");
+    setSessionOpen(true);
     setPersonaId(run.persona || "general");
-    if (run.repo) setRepo(run.repo);
     setReadOnlyHistory(false);
     setCurrentRunKey(run.runKey);
     if (run.conversation != null) {
       setConversation(run.conversation);
+      onReadConversation(run.conversation);
       const turns = await readTurns(run.conversation, 0);
       setRows(turns.flatMap<Entry>(t => [
         { role: "user", text: t.question },
@@ -230,6 +275,7 @@ export const Chat = forwardRef<ChatHandle, {
   function startWithAgent(agent: AgentProfile) {
     setConversation(undefined);
     setCurrentRunKey(undefined);
+    setSessionOpen(true);
     setPersonaId(agent.id);
     setReadOnlyHistory(false);
     setRows([]);
@@ -239,9 +285,21 @@ export const Chat = forwardRef<ChatHandle, {
     requestAnimationFrame(() => input.current?.focus());
   }
 
+  function closeSession() {
+    setConversation(undefined);
+    setCurrentRunKey(undefined);
+    setSessionOpen(false);
+    setReadOnlyHistory(false);
+    setRows([]);
+    setBefore(0);
+    setRestoring(false);
+    setError("");
+  }
+
   function reset() {
     setConversation(undefined);
     setCurrentRunKey(undefined);
+    setSessionOpen(true);
     setPersonaId("general");
     setReadOnlyHistory(false);
     setRows([]);
@@ -254,6 +312,7 @@ export const Chat = forwardRef<ChatHandle, {
   function prefill(text: string, agentId?: string) {
     setConversation(undefined);
     setCurrentRunKey(undefined);
+    setSessionOpen(true);
     if (agentId) setPersonaId(agentId);
     setReadOnlyHistory(false);
     setRows([]);
@@ -268,7 +327,7 @@ export const Chat = forwardRef<ChatHandle, {
     if (!conversation || busyHere) return;
     setLoadingOlder(true);
     try {
-      await load({ id: conversation, agent: readOnlyHistory ? "" : AGENT, persona: personaId, repo }, before);
+      await load({ id: conversation, agent: readOnlyHistory ? "" : AGENT, persona: personaId }, before);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -276,31 +335,87 @@ export const Chat = forwardRef<ChatHandle, {
     }
   }
 
+  async function openConversationById(id: number) {
+    try {
+      const list = await invoke<Conversation[]>("chat_history", { op: "list", id: 0, title: "", before: 0 });
+      const found = list.find(item => item.id === id);
+      if (found) {
+        await load(found, 0);
+      } else {
+        onReadConversation(id);
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   useImperativeHandle(ref, () => ({
     openConversation: load,
+    openConversationById,
     openActiveRun,
+    isViewingRun: (runKey: string, conv?: number | null) => {
+      const cur = viewStateRef.current;
+      return (!!cur.currentRunKey && cur.currentRunKey === runKey) || (conv != null && cur.conversation === conv);
+    },
     startWithAgent,
     prefill,
     reset,
   }));
 
-  async function pickRepoFolder() {
-    if (pickingFolder) return;
+  async function pickAttachFolder() {
+    if (pickingFolder || busyHere || !canSend) return;
     setPickingFolder(true);
     setError("");
     try {
       const picked = await invoke<string | null>("pick_folder", {
-        title: "选择目标本地仓库文件夹",
-        initial: repo.trim() || null,
+        title: "选择要附加的本地文件夹",
+        initial: null,
       });
       if (picked) {
-        setRepo(picked);
-        saveLastRepo(picked);
+        addAttachments([picked]);
+        requestAnimationFrame(() => input.current?.focus());
       }
     } catch (e) {
       setError(String(e));
     } finally {
       setPickingFolder(false);
+    }
+  }
+
+  async function pickAttachFiles() {
+    if (pickingFiles || busyHere || !canSend) return;
+    setPickingFiles(true);
+    setError("");
+    try {
+      const picked = await invoke<string[]>("pick_files", { title: "选择要附加的本地文件" });
+      if (picked.length) {
+        addAttachments(picked);
+        requestAnimationFrame(() => input.current?.focus());
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setPickingFiles(false);
+    }
+  }
+
+  async function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    if (busyHere || !canSend) return;
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const imgItems = items.filter(item => item.kind === "file" && item.type.startsWith("image/"));
+    if (!imgItems.length) return;
+    e.preventDefault();
+    setError("");
+    for (const item of imgItems) {
+      const file = item.getAsFile();
+      if (!file) continue;
+      try {
+        const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+        const savedPath = await invoke<string>("save_pasted_image", { bytes, mime: file.type || "image/png" });
+        addAttachments([savedPath]);
+      } catch (err) {
+        setError(String(err));
+      }
     }
   }
 
@@ -315,17 +430,19 @@ export const Chat = forwardRef<ChatHandle, {
 
   async function submit() {
     const text = draft.trim();
-    if (!text || busyHere || !canSend) return;
-    if (currentAgent?.needsRepo && repo.trim()) saveLastRepo(repo);
+    if ((!text && !attachments.length) || busyHere || !canSend) return;
+    const filesToSend = [...attachments];
     const rk = conversation != null ? `conv-${conversation}` : `draft-${Date.now()}`;
     setDraft("");
+    setAttachments([]);
     setError("");
     setCurrentRunKey(rk);
     try {
       await invoke("chat", {
         agent: AGENT,
         persona: currentAgent?.id ?? "general",
-        repo: currentAgent?.needsRepo ? repo.trim() : "",
+        repo: "",
+        files: filesToSend,
         runKey: rk,
         conversation: conversation ?? null,
         text,
@@ -333,12 +450,13 @@ export const Chat = forwardRef<ChatHandle, {
     } catch (e) {
       setCurrentRunKey(undefined);
       setDraft(text);
+      setAttachments(filesToSend);
       setError(String(e));
     }
   }
 
-  const showConversationHeader = rows.length > 0 || !!liveRun;
-  const showRepoBar = !!currentAgent?.needsRepo && !showConversationHeader && available;
+  const hasSession = sessionOpen || conversation != null || !!liveRun;
+  const defaultAgent = agents.find(a => a.id === "general") ?? agents[0];
   const composerPlaceholder = readOnlyHistory
     ? "此历史记录仅可查看，请点击新建对话…"
     : currentAgent
@@ -350,35 +468,47 @@ export const Chat = forwardRef<ChatHandle, {
       {contextOpen && <ChatThreadList
         agents={agents}
         activeRuns={activeRuns}
+        unreadChatIds={unreadChatIds}
         current={conversation}
         currentRunKey={liveRun?.runKey ?? currentRunKey}
         refreshKey={refreshKey}
         open={load}
         openRun={openActiveRun}
-        createNew={reset}
-        removed={reset}
+        onPickAgent={startWithAgent}
+        removed={closeSession}
       />}
 
-      <div className="mc-canvas">
+      <div className={"mc-canvas chat-canvas" + (dragActive ? " is-drag-over" : "")}>
+        {dragActive && <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-card">
+            <Icon name="paperclip" />
+            <strong>松开以附加文件或文件夹</strong>
+            <span>将完整本机路径传给 {currentAgent?.name ?? "Mika"} 直接读取</span>
+          </div>
+        </div>}
+        {!hasSession ? <div className="mc-empty">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ opacity: 0.45 }}>
+            <path d="M4.5 6.2A2.2 2.2 0 0 1 6.7 4h10.6a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2H10l-4.2 3.2V16H6.7a2.2 2.2 0 0 1-2.2-2.2V6.2Z" />
+          </svg>
+          <p>{available ? "选择左侧会话，或点击左上角 + 选择智能体开始对话" : checked ? `请先安装并登录 TRAE CLI（traecli login），完成后重启${charName}。` : "正在检测 TRAE CLI…"}</p>
+          {available && defaultAgent && (
+            <button type="button" className="mc-btn-secondary" onClick={() => startWithAgent(defaultAgent)}>
+              和 {defaultAgent.name} 开始对话
+            </button>
+          )}
+        </div> : <>
         <div className="mc-topbar">
           <div className="mc-topbar-left">
             {currentAgent && <div className="chat-agent-bar">
               <AgentGlyph id={currentAgent.id} avatar={currentAgent.avatar} />
               <div className="chat-agent-meta">
-                {!showConversationHeader && agents.length > 1 ? <select
-                  className="chat-agent-select"
-                  aria-label="切换对话 Agent"
-                  value={currentAgent.id}
-                  onChange={e => setPersonaId(e.target.value)}>
-                  {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select> : <strong>{currentAgent.name}</strong>}
-                <span>{currentAgent.skills.length ? currentAgent.skills.join(" · ") : "TRAE CLI"}{currentAgent.needsRepo && repo ? ` · ${basename(repo)}` : ""}</span>
+                <strong>{currentAgent.name}</strong>
+                <span>{currentAgent.skills.length
+                  ? (currentAgent.skills.length <= 3 ? currentAgent.skills.join(" · ") : `${currentAgent.skills.slice(0, 2).join(" · ")} 等 ${currentAgent.skills.length} 个技能`)
+                  : (currentAgent.role || "TRAE CLI")}</span>
               </div>
               {liveRun && <span className="chat-live-pill"><i aria-hidden="true" />后台运行中</span>}
             </div>}
-          </div>
-          <div className="mc-topbar-right">
-            {(showConversationHeader || !contextOpen) && <button type="button" className="mc-btn-secondary" onClick={reset}>新建对话</button>}
           </div>
         </div>
 
@@ -390,23 +520,9 @@ export const Chat = forwardRef<ChatHandle, {
                   ? <div className="welcome-agent-badge"><AgentGlyph id={currentAgent.id} avatar={currentAgent.avatar} /></div>
                   : <Character id={character} className="welcome-char" />}
                 <h1>{available ? (currentAgent ? currentAgent.name : `你好，我是${charName}`) : checked ? "未找到 TRAE CLI" : "正在检测 TRAE CLI…"}</h1>
-                {available ? <>
-                  <p>{currentAgent?.description || "选择一位智能体开始协作，支持多会话后台并行执行。"}</p>
-                  {agents.length > 0 && <div className="agent-switcher" role="group" aria-label="选择对话 Agent">
-                    {agents.map(a => <button
-                      type="button"
-                      key={a.id}
-                      className="agent-pill"
-                      aria-pressed={currentAgent?.id === a.id}
-                      onClick={() => setPersonaId(a.id)}>
-                      <AgentGlyph id={a.id} avatar={a.avatar} />
-                      <span>{a.name}</span>
-                    </button>)}
-                    <button type="button" className="agent-pill manage" onClick={() => onNavigate("agents")}>
-                      管理团队
-                    </button>
-                  </div>}
-                </> : checked && <p>{`请先安装并登录 TRAE CLI（traecli login），完成后重启${charName}。`}</p>}
+                {available
+                  ? <p>{currentAgent?.description || "开始输入你的需求，支持多会话后台并行执行。"}</p>
+                  : checked && <p>{`请先安装并登录 TRAE CLI（traecli login），完成后重启${charName}。`}</p>}
               </div>}
 
               {!!before && <button type="button" className="earlier" disabled={busyHere} onClick={() => void earlier()}>查看更早消息</button>}
@@ -450,23 +566,24 @@ export const Chat = forwardRef<ChatHandle, {
           </section></div>}
 
           <div className="composer-wrap">
-            {showRepoBar && <div className="repo-bar">
-              <span className="repo-bar-label">目标仓库</span>
-              <input
-                type="text"
-                value={repo}
-                placeholder="选择或粘贴本地 Git 仓库路径（选填）"
-                onChange={e => setRepo(e.target.value)}
-              />
-              <button type="button" className="secondary repo-pick-btn" disabled={pickingFolder} onClick={() => void pickRepoFolder()}>
-                <Icon name="folder" />
-                <span>{pickingFolder ? "选择中…" : "选择文件夹"}</span>
-              </button>
-            </div>}
-
             <div className="composer">
+              {attachments.length > 0 && <div className="attach-bar" aria-label="已附加文件">
+                {attachments.map(path => <span key={path} className="attach-chip" title={path}>
+                  <Icon name={isImagePath(path) ? "image" : basename(path).includes(".") ? "file" : "folder"} />
+                  <span className="attach-name">{basename(path)}</span>
+                  <button
+                    type="button"
+                    className="attach-remove"
+                    aria-label={`移除 ${basename(path)}`}
+                    disabled={busyHere}
+                    onClick={() => setAttachments(old => old.filter(p => p !== path))}>
+                    <Icon name="close" />
+                  </button>
+                </span>)}
+              </div>}
               <textarea ref={input} value={draft} disabled={busyHere || !canSend} maxLength={12000}
                 aria-label="输入问题" placeholder={composerPlaceholder}
+                onPaste={e => void handlePaste(e)}
                 onChange={e => setDraft(e.target.value)} onKeyDown={e => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
@@ -475,21 +592,40 @@ export const Chat = forwardRef<ChatHandle, {
                 }} />
               <div className="bar">
                 <div className="composer-meta">
+                  <button
+                    type="button"
+                    className="attach-btn"
+                    title="附加本地文件（支持多选、直接拖入或 Ctrl+V 粘贴截图）"
+                    aria-label="附加本地文件"
+                    disabled={busyHere || !canSend || pickingFiles || attachments.length >= 12}
+                    onClick={() => void pickAttachFiles()}>
+                    <Icon name="paperclip" />
+                  </button>
+                  <button
+                    type="button"
+                    className="attach-btn"
+                    title="附加本地文件夹"
+                    aria-label="附加本地文件夹"
+                    disabled={busyHere || !canSend || pickingFolder || attachments.length >= 12}
+                    onClick={() => void pickAttachFolder()}>
+                    <Icon name="folder" />
+                  </button>
                   <PermissionButton direction="up" disabled={busyHere} />
-                  <small>Enter 发送 · Shift + Enter 换行</small>
+                  <small>可拖入文件或文件夹 · Enter 发送</small>
                 </div>
                 {liveRun ? <button type="button" className="stop"
                   onClick={() => void invoke("stop_chat", { runKey: liveRun.runKey }).catch(e => setError(String(e)))}>
                   <Icon name="stop" />停止
                 </button> :
                   <button type="button" className="primary" aria-label="发送" title="发送"
-                    disabled={busyHere || !canSend || !draft.trim()} onClick={() => void submit()}>
+                    disabled={busyHere || !canSend || (!draft.trim() && !attachments.length)} onClick={() => void submit()}>
                     <Icon name="send" />
                   </button>}
               </div>
             </div>
           </div>
         </main>
+        </>}
       </div>
     </div>
   </div>;

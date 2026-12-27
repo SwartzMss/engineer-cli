@@ -391,6 +391,305 @@ fn browse_folder_native(
     Err("当前系统暂不支持原生文件夹选择器".into())
 }
 
+#[cfg(windows)]
+fn browse_files_native(owner: Option<isize>, title: &str) -> Result<Vec<String>, String> {
+    use windows::{
+        core::HSTRING,
+        Win32::{
+            Foundation::{ERROR_CANCELLED, HWND, RPC_E_CHANGED_MODE},
+            System::Com::{
+                CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+                CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+            },
+            UI::Shell::{
+                FileOpenDialog, IFileOpenDialog, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST,
+                FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, SIGDN_FILESYSPATH,
+            },
+        },
+    };
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let need_uninit = init.is_ok();
+        if init.is_err() && init != RPC_E_CHANGED_MODE {
+            return Err("无法初始化系统文件选择器".into());
+        }
+        let result = (|| -> windows::core::Result<Vec<String>> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            let opts = dialog.GetOptions()?;
+            dialog.SetOptions(
+                opts | FOS_ALLOWMULTISELECT
+                    | FOS_FORCEFILESYSTEM
+                    | FOS_PATHMUSTEXIST
+                    | FOS_FILEMUSTEXIST,
+            )?;
+            dialog.SetTitle(&HSTRING::from(title))?;
+            let hwnd = owner.map(|p| HWND(p as *mut _));
+            match dialog.Show(hwnd) {
+                Ok(()) => {}
+                Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => return Ok(Vec::new()),
+                Err(e) => return Err(e),
+            }
+            let items = dialog.GetResults()?;
+            let count = items.GetCount()?;
+            let mut out = Vec::new();
+            for i in 0..count {
+                let item = items.GetItemAt(i)?;
+                let raw = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+                if let Ok(path) = raw.to_string() {
+                    if !path.trim().is_empty() {
+                        out.push(path);
+                    }
+                }
+                CoTaskMemFree(Some(raw.0.cast()));
+            }
+            Ok(out)
+        })();
+        if need_uninit {
+            CoUninitialize();
+        }
+        result.map_err(|e| format!("无法打开文件选择器：{e}"))
+    }
+}
+
+#[cfg(not(windows))]
+fn browse_files_native(_owner: Option<isize>, _title: &str) -> Result<Vec<String>, String> {
+    Err("当前系统暂不支持原生文件选择器".into())
+}
+
+#[tauri::command]
+pub async fn pick_files(
+    window: tauri::WebviewWindow,
+    title: Option<String>,
+) -> Result<Vec<String>, String> {
+    check_main(&window)?;
+    let heading = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("选择要附加的本地文件")
+        .to_owned();
+    #[cfg(windows)]
+    let owner = window.hwnd().ok().map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let owner = None;
+    tokio::task::spawn_blocking(move || browse_files_native(owner, &heading))
+        .await
+        .map_err(|_| "文件选择器意外中止".to_string())?
+}
+
+#[tauri::command]
+pub fn save_pasted_image(
+    window: tauri::WebviewWindow,
+    bytes: Vec<u8>,
+    mime: String,
+) -> Result<String, String> {
+    check_main(&window)?;
+    if bytes.is_empty() || bytes.len() > 15 * 1024 * 1024 {
+        return Err("图片大小需在 15MB 以内".into());
+    }
+    let ext = match mime.to_ascii_lowercase().as_str() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => "png",
+    };
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("无法定位本机缓存目录")?)
+        .join("EngineerAssistant/attachments");
+    std::fs::create_dir_all(&dir).map_err(|_| "无法创建附件缓存目录")?;
+    let name = format!("paste-{}.{}", Local::now().format("%Y%m%d-%H%M%S-%3f"), ext);
+    let path = dir.join(name);
+    std::fs::write(&path, &bytes).map_err(|_| "保存粘贴图片失败")?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedSkill {
+    name: String,
+    description: String,
+    source: String,
+    path: String,
+    system: bool,
+}
+
+fn unquote_yaml(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        trimmed[1..trimmed.len() - 1].trim().to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn parse_skill_frontmatter(markdown: &str, fallback_name: &str) -> (String, String) {
+    let mut name = fallback_name.to_owned();
+    let mut description = String::new();
+    let text = markdown.strip_prefix('\u{feff}').unwrap_or(markdown);
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.first().map(|l| l.trim()) == Some("---") {
+        let mut i = 1usize;
+        while i < lines.len() {
+            let line = lines[i];
+            if line.trim() == "---" {
+                break;
+            }
+            if let Some(rest) = line.strip_prefix("name:") {
+                let val = unquote_yaml(rest);
+                if !val.is_empty() {
+                    name = val;
+                }
+            } else if let Some(rest) = line.strip_prefix("description:") {
+                let rest_trim = rest.trim();
+                if matches!(rest_trim, "|" | ">" | "|-" | ">-" | "|+" | ">+") {
+                    let mut block = Vec::new();
+                    i += 1;
+                    while i < lines.len() {
+                        let next = lines[i];
+                        if next.trim() == "---" {
+                            i = i.saturating_sub(1);
+                            break;
+                        }
+                        if next.starts_with(' ') || next.starts_with('\t') {
+                            let piece = next.trim();
+                            if !piece.is_empty() {
+                                block.push(piece);
+                            }
+                        } else if next.trim().is_empty() {
+                            // keep scanning indented continuation lines
+                        } else {
+                            i = i.saturating_sub(1);
+                            break;
+                        }
+                        i += 1;
+                    }
+                    description = block.join(" ");
+                } else {
+                    description = unquote_yaml(rest);
+                }
+            }
+            i += 1;
+        }
+    }
+    if description.is_empty() {
+        for line in &lines {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() && !trimmed.starts_with("---") && !trimmed.starts_with('#') {
+                description = trimmed.to_owned();
+                break;
+            }
+        }
+    }
+    let clean_desc: String = description.chars().take(240).collect();
+    (name, clean_desc)
+}
+
+fn trae_skill_roots() -> Vec<(PathBuf, &'static str, bool)> {
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from);
+    let Some(home) = home else {
+        return Vec::new();
+    };
+    vec![
+        (home.join(".trae").join("skills"), "TRAE CLI", false),
+        (home.join(".trae-cn").join("skills"), "TRAE CN", false),
+        (home.join(".agents").join("skills"), "Agents", false),
+        (
+            home.join(".trae").join("skills").join(".system"),
+            "TRAE 内置",
+            true,
+        ),
+    ]
+}
+
+fn scan_trae_skills_from(roots: &[(PathBuf, &str, bool)]) -> Vec<DetectedSkill> {
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for (root, source, system) in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        let mut dirs: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort();
+        for dir in dirs {
+            let Some(folder_name) = dir.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if folder_name.starts_with('.') {
+                continue;
+            }
+            let skill_md = dir.join("SKILL.md");
+            if !skill_md.is_file() {
+                continue;
+            }
+            let raw = std::fs::read_to_string(&skill_md).unwrap_or_default();
+            let (name, description) = parse_skill_frontmatter(&raw, folder_name);
+            let key = name.to_ascii_lowercase();
+            if !seen.insert(key) {
+                continue;
+            }
+            found.push(DetectedSkill {
+                name,
+                description,
+                source: (*source).to_owned(),
+                path: dir.to_string_lossy().into_owned(),
+                system: *system,
+            });
+        }
+    }
+    found.sort_by(|a, b| {
+        a.system.cmp(&b.system).then_with(|| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+        })
+    });
+    found
+}
+
+#[tauri::command]
+pub fn detect_trae_skills(window: tauri::WebviewWindow) -> Result<Value, String> {
+    check_main(&window)?;
+    let roots = trae_skill_roots();
+    let existing_roots: Vec<String> = roots
+        .iter()
+        .filter(|(p, _, _)| p.is_dir())
+        .map(|(p, _, _)| p.to_string_lossy().into_owned())
+        .collect();
+    let skills = scan_trae_skills_from(&roots);
+    Ok(json!({
+        "roots": existing_roots,
+        "skills": skills,
+    }))
+}
+
+#[tauri::command]
+pub fn read_trae_skill_doc(window: tauri::WebviewWindow, path: String) -> Result<Value, String> {
+    check_main(&window)?;
+    let dir = PathBuf::from(path.trim());
+    let canonical = std::fs::canonicalize(&dir).map_err(|_| "找不到该技能目录")?;
+    let allowed = trae_skill_roots().into_iter().any(|(root, _, _)| {
+        std::fs::canonicalize(&root)
+            .map(|r| canonical.starts_with(&r))
+            .unwrap_or(false)
+    });
+    if !allowed {
+        return Err("仅支持查看本机 TRAE CLI 技能目录中的 SKILL.md".into());
+    }
+    let skill_md = canonical.join("SKILL.md");
+    let content = std::fs::read_to_string(&skill_md).map_err(|_| "读取 SKILL.md 失败")?;
+    Ok(json!({ "content": content }))
+}
+
 #[tauri::command]
 pub async fn pick_folder(
     window: tauri::WebviewWindow,
@@ -429,6 +728,19 @@ mod tests {
         ] {
             tauri::async_runtime::block_on(execute(task, command(task).unwrap())).unwrap();
         }
+    }
+
+    #[test]
+    fn parses_skill_frontmatter_inline_and_multiline() {
+        let md1 = "---\nname: llm-wiki\ndescription: \"构建可追溯工程 Wiki\"\n---\n# Title";
+        let (n1, d1) = parse_skill_frontmatter(md1, "fallback");
+        assert_eq!(n1, "llm-wiki");
+        assert_eq!(d1, "构建可追溯工程 Wiki");
+
+        let md2 = "---\nname: tavily-search\ndescription: |\n  Search the web\n  for facts.\nallowed-tools: Bash\n---\n";
+        let (n2, d2) = parse_skill_frontmatter(md2, "fallback");
+        assert_eq!(n2, "tavily-search");
+        assert_eq!(d2, "Search the web for facts.");
     }
 
     #[test]
