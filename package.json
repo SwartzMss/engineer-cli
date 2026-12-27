@@ -36,6 +36,7 @@
     "test": "npm run build && npm run build:server && node --test",
     "check": "npm run typecheck && npm test",
     "prepack": "npm run build",
+    "desktop:pack-release": "node scripts/pack-desktop-release.mjs",
     "start:dashboard": "node server-dist/server/start-dashboard.js"
   },
   "dependencies": {

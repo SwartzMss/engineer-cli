@@ -1,7 +1,31 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type AgentAvatar = "teal" | "indigo" | "violet" | "amber" | "emerald" | "rose";
+export type AgentTone = "teal" | "indigo" | "violet" | "amber" | "emerald" | "rose";
+export type AgentAvatar = string;
 export type AgentPermission = "inherit" | "full" | "workspace" | "readonly";
+
+export const AGENT_TONES: { id: AgentTone; label: string }[] = [
+  { id: "teal", label: "青绿" },
+  { id: "indigo", label: "靛蓝" },
+  { id: "violet", label: "紫罗兰" },
+  { id: "amber", label: "暖琥珀" },
+  { id: "emerald", label: "翠绿" },
+  { id: "rose", label: "珊瑚粉" },
+];
+
+export function parseAgentAvatar(raw?: string): { tone: AgentTone; icon: string } {
+  const val = (raw || "teal").trim();
+  const idx = val.indexOf(":");
+  const rawTone = idx >= 0 ? val.slice(0, idx) : val;
+  const tone: AgentTone = AGENT_TONES.some(t => t.id === rawTone) ? (rawTone as AgentTone) : "teal";
+  const icon = idx >= 0 ? val.slice(idx + 1).trim() : "";
+  return { tone, icon };
+}
+
+export function formatAgentAvatar(tone: AgentTone, icon: string): AgentAvatar {
+  const clean = icon.trim();
+  return clean ? `${tone}:${clean}` : tone;
+}
 
 export type AgentProfile = {
   id: string;

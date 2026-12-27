@@ -13,6 +13,7 @@ mod cli;
 mod inbox;
 mod knowledge;
 mod settings;
+mod updater;
 
 fn valid_page(page: &str) -> Result<(), String> {
     match page {
@@ -138,6 +139,8 @@ fn main() {
             cli::settings_info,
             cli::check_update,
             cli::configure_cli_update,
+            updater::check_desktop_update,
+            updater::install_desktop_update,
             cli::cli_skill_action,
             cli::cli_preferences,
             cli::cli_personality_html,
@@ -155,6 +158,7 @@ fn main() {
             inbox::inbox_action,
         ])
         .setup(|app| {
+            updater::cleanup_old_binary();
             automation::start(app.handle())?;
             settings::start(app.handle())?;
             let name = app.state::<settings::Preferences>().current_name();
