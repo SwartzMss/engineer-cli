@@ -162,3 +162,110 @@ fn only_reminders_and_ai_are_creatable_but_existing_checks_keep_their_schedule_c
     }
     modify(&db, "delete", legacy, Value::Null, 120).unwrap();
 }
+
+#[test]
+fn alert_state_tracks_unread_failed_waiting_and_quiet() {
+    let mut db = db();
+    assert_eq!(
+        inbox::alert_state(&db).unwrap(),
+        json!({"quiet": false, "unread": 0, "waiting": 0, "failed": false})
+    );
+    let id = add(&db, "reminder", false);
+    let ok_job = claim(&mut db, Some(id), 100).unwrap().unwrap();
+    finish(&mut db, &ok_job, "success", "喝水", None, 101).unwrap();
+    assert_eq!(
+        inbox::alert_state(&db).unwrap(),
+        json!({"quiet": false, "unread": 1, "waiting": 0, "failed": false})
+    );
+    let fail_job = claim(&mut db, Some(id), 102).unwrap().unwrap();
+    finish(&mut db, &fail_job, "failed", "出错了", None, 103).unwrap();
+    assert_eq!(
+        inbox::alert_state(&db).unwrap(),
+        json!({"quiet": false, "unread": 2, "waiting": 0, "failed": true})
+    );
+    let ai_id = add(&db, "ai", false);
+    let wait_job = claim(&mut db, Some(ai_id), 104).unwrap().unwrap();
+    db.execute(
+        "UPDATE runs SET status='waiting' WHERE id=?",
+        [wait_job.run],
+    )
+    .unwrap();
+    assert_eq!(
+        inbox::alert_state(&db).unwrap(),
+        json!({"quiet": false, "unread": 2, "waiting": 1, "failed": true})
+    );
+    db.execute("UPDATE messages SET read=1", []).unwrap();
+    db.execute("UPDATE config SET quiet=1 WHERE id=1", [])
+        .unwrap();
+    assert_eq!(
+        inbox::alert_state(&db).unwrap(),
+        json!({"quiet": true, "unread": 0, "waiting": 1, "failed": false})
+    );
+}
+
+#[test]
+fn inbox_single_read_unread_and_snapshot_status() {
+    let mut db = db();
+    let id = add(&db, "reminder", false);
+    let first = claim(&mut db, Some(id), 100).unwrap().unwrap();
+    finish(&mut db, &first, "success", "消息一", None, 101).unwrap();
+    let second = claim(&mut db, Some(id), 102).unwrap().unwrap();
+    finish(&mut db, &second, "failed", "消息二", None, 103).unwrap();
+
+    let snap = inbox::snapshot(&db).unwrap();
+    let msgs = snap["messages"].as_array().unwrap();
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[0]["status"], "failed");
+    assert_eq!(msgs[1]["status"], "success");
+
+    let fail_id = msgs[0]["id"].as_i64().unwrap();
+    let (_, alerts) = inbox::apply_action(&db, "read", Some(fail_id)).unwrap();
+    assert_eq!(alerts["unread"], 1);
+    assert_eq!(alerts["failed"], false);
+
+    let (_, alerts) = inbox::apply_action(&db, "unread", Some(fail_id)).unwrap();
+    assert_eq!(alerts["unread"], 2);
+    assert_eq!(alerts["failed"], true);
+
+    assert!(inbox::apply_action(&db, "unread", None).is_err());
+
+    let (_, alerts) = inbox::apply_action(&db, "read", None).unwrap();
+    assert_eq!(alerts["unread"], 0);
+    assert_eq!(alerts["failed"], false);
+
+    let (snap, _) = inbox::apply_action(&db, "delete", Some(fail_id)).unwrap();
+    assert_eq!(snap["messages"].as_array().unwrap().len(), 1);
+
+    let third = claim(&mut db, Some(id), 104).unwrap().unwrap();
+    finish(&mut db, &third, "success", "消息三", None, 105).unwrap();
+    let (snap, alerts) = inbox::apply_action(&db, "clear-read", None).unwrap();
+    assert_eq!(snap["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(snap["messages"][0]["read"], false);
+    assert_eq!(alerts["unread"], 1);
+}
+
+#[test]
+fn once_background_run_executes_once_notifies_and_appears_in_runs_feed() {
+    let mut db = db();
+    let task_id = store::create_once(&db, "代码评审任务", "请评审当前改动", 200).unwrap();
+    // One-shot tasks stay out of the recurring schedules list.
+    assert!(list(&db).unwrap().iter().all(|t| t["id"] != task_id));
+    let job = claim(&mut db, None, 200).unwrap().unwrap();
+    assert_eq!(job.id, task_id);
+    assert!(finish(
+        &mut db,
+        &job,
+        "success",
+        "评审完成：未发现阻塞问题",
+        None,
+        210
+    )
+    .unwrap());
+    // Must not re-trigger after finishing.
+    assert!(claim(&mut db, None, 500).unwrap().is_none());
+    let feed = store::runs_feed(&db).unwrap();
+    assert_eq!(feed.len(), 1);
+    assert_eq!(feed[0]["name"], "代码评审任务");
+    assert_eq!(feed[0]["schedule"], "once");
+    assert_eq!(inbox::alert_state(&db).unwrap()["unread"], 1);
+}

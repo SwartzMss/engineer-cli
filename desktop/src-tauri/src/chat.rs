@@ -24,45 +24,19 @@ struct Agent {
     args: &'static [&'static str],
 }
 
-// Only static launch profiles. Prompt text travels over stdin, never on the command line.
-const AGENTS: &[Agent] = &[
-    Agent {
-        name: "TRAE CLI",
-        binaries: &["traex.exe", "traecli.exe", "traecli.cmd"],
-        args: &[
-            "acp",
-            "serve",
-            "-c",
-            "sandbox_mode=\"read-only\"",
-            "-c",
-            "approval_policy=\"on-request\"",
-        ],
-    },
-    Agent {
-        name: "Codex ACP",
-        binaries: &["codex-acp.exe", "codex-acp.cmd"],
-        args: &[],
-    },
-    Agent {
-        name: "Claude Agent ACP",
-        binaries: &[
-            "claude-agent-acp.exe",
-            "claude-agent-acp.cmd",
-            "claude-code-acp.cmd",
-        ],
-        args: &[],
-    },
-    Agent {
-        name: "OpenCode",
-        binaries: &["opencode.exe", "opencode.cmd"],
-        args: &["acp"],
-    },
-    Agent {
-        name: "Gemini CLI",
-        binaries: &["gemini.exe", "gemini.cmd"],
-        args: &["--acp"],
-    },
-];
+// Only static launch profile. Prompt text travels over stdin, never on the command line.
+const AGENTS: &[Agent] = &[Agent {
+    name: "TRAE CLI",
+    binaries: &["traex.exe", "traecli.exe", "traecli.cmd"],
+    args: &[
+        "acp",
+        "serve",
+        "-c",
+        "sandbox_mode=\"read-only\"",
+        "-c",
+        "approval_policy=\"on-request\"",
+    ],
+}];
 
 fn resolve(agent: &Agent) -> Option<PathBuf> {
     let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
@@ -145,10 +119,10 @@ impl Chat {
     }
 }
 fn check(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() == "chat" {
+    if window.label() == "main" {
         Ok(())
     } else {
-        Err("仅 AI 对话窗口可以使用对话".into())
+        Err("仅主窗口可以使用对话".into())
     }
 }
 #[tauri::command]

@@ -1,20 +1,55 @@
-use crate::{chat, set_visible};
+use crate::{chat, inbox, set_visible};
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::Mutex};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{image::Image, AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 
 pub struct Preferences {
     path: PathBuf,
     values: Mutex<Value>,
+    icon: Mutex<Option<Image<'static>>>,
+}
+
+pub fn character_name(id: &str) -> &'static str {
+    match id {
+        "ninja" => "小忍者",
+        "cat" => "未来猫",
+        "shiba" => "小柴犬",
+        "ghost" => "小幽灵",
+        "dino" => "小恐龙",
+        _ => "小跃",
+    }
+}
+
+pub fn window_title(_label: &str, name: &str) -> String {
+    name.to_owned()
+}
+
+impl Preferences {
+    pub fn current_name(&self) -> &'static str {
+        let saved = self.values.lock().unwrap();
+        character_name(saved["character"].as_str().unwrap_or("robot"))
+    }
+    pub fn current_icon(&self) -> Option<Image<'static>> {
+        self.icon.lock().unwrap().clone()
+    }
+}
+
+pub fn apply_window_identity(app: &AppHandle, window: &WebviewWindow) {
+    let prefs = app.state::<Preferences>();
+    let name = prefs.current_name();
+    let _ = window.set_title(&window_title(window.label(), name));
+    if let Some(icon) = prefs.current_icon() {
+        let _ = window.set_icon(icon);
+    }
 }
 
 fn defaults() -> Value {
-    json!({"top":true,"compact":null,"character":"robot","size":"medium","agent":"TRAE CLI"})
+    json!({"top":true,"compact":null,"character":"robot","size":"medium","agent":"TRAE CLI","sound":true})
 }
 fn valid(key: &str, value: &Value) -> bool {
     match key {
-        "top" | "compact" => value.is_boolean(),
+        "top" | "compact" | "sound" => value.is_boolean(),
         "character" => matches!(
             value.as_str(),
             Some("robot" | "ninja" | "cat" | "shiba" | "ghost" | "dino")
@@ -41,7 +76,42 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Preferences {
         path,
         values: Mutex::new(values),
+        icon: Mutex::new(None),
     });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sync_character_icon(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, Preferences>,
+    rgba: Vec<u8>,
+    tray_rgba: Option<Vec<u8>>,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    if window.label() != "pet" {
+        return Err("无效窗口".into());
+    }
+    let expected = (width * height * 4) as usize;
+    if width != 64 || height != 64 || rgba.len() != expected {
+        return Err("无效图标尺寸".into());
+    }
+    let icon = Image::new_owned(rgba, width, height);
+    let tray_icon = match tray_rgba {
+        Some(bytes) if bytes.len() == expected => Image::new_owned(bytes, width, height),
+        _ => icon.clone(),
+    };
+    *state.icon.lock().unwrap() = Some(icon.clone());
+    if let Some(tray) = app.tray_by_id("tray") {
+        let _ = tray.set_icon(Some(tray_icon));
+    }
+    for label in ["pet", "main"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.set_icon(icon.clone());
+        }
+    }
     Ok(())
 }
 
@@ -71,8 +141,8 @@ pub fn pet_ready(
 
 #[tauri::command]
 pub fn reset_position(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
-    if window.label() != "settings" {
-        return Err("请打开设置窗口".into());
+    if window.label() != "main" {
+        return Err("请在主窗口操作".into());
     }
     let pet = app.get_webview_window("pet").ok_or("找不到小跃")?;
     pet.center()
@@ -80,10 +150,27 @@ pub fn reset_position(window: WebviewWindow, app: AppHandle) -> Result<(), Strin
         .map_err(|e| e.to_string())
 }
 
-fn apply(pet: &WebviewWindow, key: &str, values: &Value) -> tauri::Result<()> {
+fn apply(app: &AppHandle, pet: &WebviewWindow, key: &str, values: &Value) -> tauri::Result<()> {
     match key {
         "top" => pet.set_always_on_top(values["top"] == true),
-        "compact" | "character" | "size" => pet.emit_to("pet", "pet-appearance", values),
+        "compact" | "size" | "sound" => pet.emit_to("pet", "pet-appearance", values),
+        "character" => {
+            let name = character_name(values["character"].as_str().unwrap_or("robot"));
+            for label in ["pet", "main"] {
+                let _ = app.emit_to(label, "pet-appearance", values);
+                if let Some(win) = app.get_webview_window(label) {
+                    let _ = win.set_title(&window_title(label, name));
+                }
+            }
+            if let Ok(visible) = pet.is_visible() {
+                let _ = app.state::<crate::Menus>().toggle.set_text(if visible {
+                    format!("隐藏{name}")
+                } else {
+                    format!("显示{name}")
+                });
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -96,8 +183,8 @@ pub fn configure(
     key: String,
     value: Value,
 ) -> Result<(), String> {
-    if window.label() != "settings" {
-        return Err("请打开设置窗口".into());
+    if window.label() != "main" {
+        return Err("请在主窗口修改设置".into());
     }
     if key == "autostart" && value.is_boolean() {
         let launch = app.autolaunch();
@@ -119,13 +206,18 @@ pub fn configure(
     fs::create_dir_all(state.path.parent().unwrap())
         .and_then(|_| fs::write(&temp, next.to_string()))
         .map_err(|_| "无法写入设置")?;
-    apply(&pet, &key, &next).map_err(|e| e.to_string())?;
+    apply(&app, &pet, &key, &next).map_err(|e| e.to_string())?;
     if fs::rename(&temp, &state.path).is_err() {
-        let _ = apply(&pet, &key, &saved);
+        let _ = apply(&app, &pet, &key, &saved);
         return Err("无法保存设置".into());
     }
     *saved = next;
     drop(saved);
+    if key == "character" {
+        let engine = app.state::<crate::automation::Engine>();
+        let inner = engine.inner.lock().unwrap();
+        inbox::sync_pet(&app, &inner.db);
+    }
     if key == "agent" {
         let _ = app.emit_to("chat", "default-agent", value);
     }
@@ -155,7 +247,9 @@ mod tests {
         let initial = defaults();
         assert_eq!(initial["top"], true);
         assert_eq!(initial["agent"], "TRAE CLI");
+        assert_eq!(initial["sound"], true);
         assert!(valid("compact", &json!(true)));
+        assert!(valid("sound", &json!(false)));
         assert!(!valid("startupVisible", &json!(false)));
         assert!(!valid("pass", &json!(true)));
         assert!(!valid("agent", &json!("arbitrary.exe")));

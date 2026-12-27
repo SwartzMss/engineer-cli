@@ -4,14 +4,27 @@ use serde_json::{json, Value};
 use tauri::{State, WebviewWindow};
 
 pub(crate) fn init(db: &Connection) -> rusqlite::Result<()> {
-    db.execute_batch("
+    db.execute_batch(
+        "
       CREATE TABLE IF NOT EXISTS chats(
         id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, session TEXT NOT NULL,
-        title TEXT NOT NULL, updated INTEGER NOT NULL);
+        title TEXT NOT NULL, updated INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS chat_turns(
         id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
         question TEXT NOT NULL, answer TEXT NOT NULL, tools TEXT NOT NULL);
-      CREATE INDEX IF NOT EXISTS chat_recent ON chat_turns(chat,id DESC);")
+      CREATE INDEX IF NOT EXISTS chat_recent ON chat_turns(chat,id DESC);",
+    )?;
+    let mut stmt = db.prepare("PRAGMA table_info(chats)")?;
+    let has_pinned = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .any(|col| col.as_deref() == Ok("pinned"));
+    if !has_pinned {
+        db.execute(
+            "ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn session(db: &Connection, id: i64, agent: &str) -> Result<String, String> {
@@ -68,9 +81,19 @@ fn action(db: &Connection, op: &str, id: i64, title: &str, before: i64) -> rusql
     match op {
         "list" => {
             let mut stmt = db.prepare(
-                "SELECT id,title,agent,updated FROM chats ORDER BY updated DESC,id DESC",
+                "SELECT id,title,agent,updated,pinned FROM chats ORDER BY pinned DESC,updated DESC,id DESC",
             )?;
-            let list=stmt.query_map([],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"title":r.get::<_,String>(1)?,"agent":r.get::<_,String>(2)?,"updated":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let list = stmt
+                .query_map([], |r| {
+                    Ok(json!({
+                        "id":r.get::<_,i64>(0)?,
+                        "title":r.get::<_,String>(1)?,
+                        "agent":r.get::<_,String>(2)?,
+                        "updated":r.get::<_,i64>(3)?,
+                        "pinned":r.get::<_,bool>(4)?
+                    }))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(json!(list))
         }
         "read" => {
@@ -78,6 +101,13 @@ fn action(db: &Connection, op: &str, id: i64, title: &str, before: i64) -> rusql
             let mut rows=stmt.query_map([id,before],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"question":r.get::<_,String>(1)?,"answer":r.get::<_,String>(2)?,"tools":serde_json::from_str::<Vec<String>>(&r.get::<_,String>(3)?).unwrap_or_default()})))?.collect::<rusqlite::Result<Vec<_>>>()?;
             rows.reverse();
             Ok(json!(rows))
+        }
+        "pin" => {
+            db.execute(
+                "UPDATE chats SET pinned=CASE WHEN pinned=0 THEN 1 ELSE 0 END WHERE id=?",
+                [id],
+            )?;
+            Ok(Value::Null)
         }
         "rename" if !title.is_empty() && title.chars().count() <= 60 => {
             db.execute("UPDATE chats SET title=? WHERE id=?", params![title, id])?;
@@ -150,11 +180,41 @@ mod tests {
         run("rename", id, "改名", 0);
         let list = run("list", 0, "", 0).to_string();
         assert!(list.contains("改名") && !list.contains("private-id"));
+        run("pin", id, "", 0);
+        let pinned_list = run("list", 0, "", 0);
+        assert_eq!(pinned_list[0]["id"], id);
+        assert_eq!(pinned_list[0]["pinned"], true);
+        run("pin", id, "", 0);
+        assert_eq!(
+            run("list", 0, "", 0)
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["id"] == id)
+                .unwrap()["pinned"],
+            false
+        );
         run("delete", id, "", 0);
         assert_eq!(run("read", id, "", 0), json!([]));
         assert_eq!(run("read", other, "", 0)[0]["question"], "other");
         run("clear", 0, "", 0);
         assert_eq!(run("list", 0, "", 0), json!([]));
         assert_eq!(run("read", other, "", 0), json!([]));
+    }
+
+    #[test]
+    fn migrates_legacy_chats_table_without_pinned_column() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE chats(id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, session TEXT NOT NULL, title TEXT NOT NULL, updated INTEGER NOT NULL);
+             INSERT INTO chats(agent,session,title,updated) VALUES('TRAE CLI','s1','旧对话',100);",
+        )
+        .unwrap();
+        init(&db).unwrap();
+        let list = action(&db, "list", 0, "", 0).unwrap();
+        assert_eq!(list[0]["title"], "旧对话");
+        assert_eq!(list[0]["pinned"], false);
+        action(&db, "pin", 1, "", 0).unwrap();
+        assert_eq!(action(&db, "list", 0, "", 0).unwrap()[0]["pinned"], true);
     }
 }
