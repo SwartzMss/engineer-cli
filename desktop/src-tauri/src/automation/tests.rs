@@ -320,3 +320,28 @@ fn distinguishes_cli_and_ai_automation_failures() {
     assert!(!failed3);
     assert_eq!(body3, "日报已整理完成。");
 }
+
+#[test]
+fn deletes_single_run_and_clears_finished_history() {
+    let mut db = db();
+    let id = add(&db, "reminder", false);
+
+    // First finished run with inbox message
+    let j1 = claim(&mut db, Some(id), 110).unwrap().unwrap();
+    store::finish(&mut db, &j1, "success", "报告 1", None, 120).unwrap();
+    // Second finished run
+    let j2 = claim(&mut db, Some(id), 130).unwrap().unwrap();
+    store::finish(&mut db, &j2, "failed", "报告 2", None, 140).unwrap();
+    // Third active (running) run
+    let j3 = claim(&mut db, Some(id), 150).unwrap().unwrap();
+
+    assert!(store::delete_run(&db, j3.run).is_err());
+    store::delete_run(&db, j1.run).unwrap();
+    assert_eq!(store::history(&db, id, 0).unwrap().len(), 2);
+
+    let cleared = store::clear_history(&db, id).unwrap();
+    assert_eq!(cleared, 1);
+    let remaining = store::history(&db, id, 0).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["id"], j3.run);
+}

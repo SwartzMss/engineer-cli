@@ -137,6 +137,7 @@ fn main() {
             settings::sync_character_icon,
             cli::settings_info,
             cli::check_update,
+            cli::configure_cli_update,
             cli::cli_skill_action,
             cli::cli_preferences,
             cli::cli_personality_html,

@@ -201,7 +201,14 @@ test("system update uses npm's active global installation and resolves the scope
   db.run("UPDATE settings SET attempt=1");
   await writeFile(path, db.export());
   db.close();
-  await call("--yes", "system", "auto-update", "enable");
+  await call("--yes", "system", "auto-update", "enable", "--registry", registry);
+  assert.equal((await call("system", "auto-update", "status")).registry, registry);
+  // Changing mode without --registry keeps the configured custom registry.
+  await call("--yes", "system", "auto-update", "check-only");
+  assert.equal((await call("system", "auto-update", "status")).registry, registry);
+  // Passing empty --registry clears it back to npm default.
+  await call("--yes", "system", "auto-update", "enable", "--registry", "");
+  assert.equal((await call("system", "auto-update", "status")).registry, undefined);
   await call("system", "status");
   assert.equal(JSON.parse(await readFile(join(installed, "package.json"), "utf8")).version, nextVersion);
   assert.equal(reports.length, 2);

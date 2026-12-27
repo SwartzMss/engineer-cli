@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliError } from "../utils/errors.js";
 import { runCommand } from "../utils/process/run-command.js";
+import { normalizeRegistry, settings as maintenanceSettings } from "./maintenance.js";
 
 const require = createRequire(import.meta.url);
 const { name: packageName } = require("../../package.json") as { name: string };
@@ -57,7 +58,14 @@ async function installedVersion(directory: string): Promise<string> {
   return (JSON.parse(content) as { version: string }).version;
 }
 
-export async function prepareUpdate(timeoutMs: number) {
+export async function prepareUpdate(timeoutMs: number, explicitRegistry?: string) {
+  const saved = explicitRegistry === undefined
+    ? await maintenanceSettings().catch(() => undefined)
+    : undefined;
+  const registry = explicitRegistry !== undefined
+    ? normalizeRegistry(explicitRegistry)
+    : normalizeRegistry(saved?.registry);
+  const registryArgs = registry ? [`--registry=${registry}`] : [];
   const npm = createNpm(timeoutMs);
   const installHint = "Check npm, the active global prefix, and permissions, then retry or reinstall with npm.";
   const registryHint = "Check npm's registry settings for this package and verify connectivity and authentication.";
@@ -79,7 +87,7 @@ export async function prepareUpdate(timeoutMs: number) {
   const currentVersion = await installedVersion(target);
   const published = await npm([
     "view", `${packageName}@latest`, "version", "--json", "--global",
-    "--prefer-online",
+    "--prefer-online", ...registryArgs,
   ], "UPDATE_CHECK_FAILED", registryHint);
   let latestVersion: unknown;
   try {
@@ -94,6 +102,7 @@ export async function prepareUpdate(timeoutMs: number) {
     currentVersion,
     latestVersion,
     changelogUrl,
+    ...(registry ? { registry } : {}),
     updateAvailable: isNewer(latestVersion, currentVersion),
   };
 
@@ -120,7 +129,7 @@ export async function prepareUpdate(timeoutMs: number) {
         await npm([
           "install", "--global", `${packageName}@${latestVersion}`,
           "--ignore-scripts", "--engine-strict", "--no-audit", "--no-fund",
-          "--fetch-retries=0", `--fetch-timeout=${timeoutMs}`,
+          "--fetch-retries=0", `--fetch-timeout=${timeoutMs}`, ...registryArgs,
         ], "UPDATE_INSTALL_FAILED", installHint);
         const installed = await installedVersion(target).catch(() => undefined);
         if (installed !== latestVersion) {

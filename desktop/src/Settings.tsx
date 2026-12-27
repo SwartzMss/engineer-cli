@@ -129,16 +129,20 @@ function Switch({ title, hint, value, onChange }: { title: string; hint?: string
 }
 
 type Runtime = { version: string; nodeVersion: string; platform: string; architecture: string };
-type Updates = { mode: string; checked?: number; outcome?: string; latest?: string };
+type Updates = { mode: "check" | "install" | "off"; registry?: string; checked?: number; outcome?: string; latest?: string };
 type Capability = { name: string; access: string; description?: string };
 const ACCESS_LABEL: Record<string, string> = { read: "只读", local: "本地", write: "写入" };
-const modes: Record<string, string> = { check: "仅检查", install: "自动安装", off: "已关闭" };
+const UPDATE_MODES: { id: Updates["mode"]; label: string }[] = [
+  { id: "check", label: "仅检查" },
+  { id: "install", label: "自动安装" },
+  { id: "off", label: "关闭" },
+];
 const outcomes: Record<string, string> = {
   checking: "检查中", available: "可更新", current: "已是最新", installed: "已安装", failed: "检查失败",
 };
 
 function Info<T>({ topic, children }: {
-  topic: "runtime" | "updates"; children: (data: T) => ReactNode;
+  topic: "runtime"; children: (data: T) => ReactNode;
 }) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");
@@ -165,6 +169,8 @@ export function Settings({
   const [agents, setAgents] = useState<Agent[]>([]);
   const [revision, refresh] = useState(0);
   const [update, setUpdate] = useState("");
+  const [updatesInfo, setUpdatesInfo] = useState<Updates | null>(null);
+  const [registryDraft, setRegistryDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [navQuery, setNavQuery] = useState("");
@@ -193,6 +199,37 @@ export function Settings({
     return () => { live = false; };
   }, [tab, revision]);
 
+  useEffect(() => {
+    if (tab !== "about") return;
+    let live = true;
+    void invoke<Updates>("settings_info", { topic: "updates" })
+      .then(data => {
+        if (!live) return;
+        setUpdatesInfo(data);
+        setRegistryDraft(data.registry ?? "");
+      })
+      .catch(e => { if (live) setError(String(e)); });
+    return () => { live = false; };
+  }, [tab, revision]);
+
+  async function saveUpdateConfig(mode: Updates["mode"], registry?: string) {
+    await perform(async () => {
+      const updated = await invoke<Updates>("configure_cli_update", {
+        mode,
+        registry: registry === undefined ? null : registry,
+      });
+      setUpdatesInfo(updated);
+      setRegistryDraft(updated.registry ?? "");
+      setUpdate(
+        registry === undefined
+          ? `已将更新策略切换为「${UPDATE_MODES.find(m => m.id === mode)?.label ?? mode}」`
+          : updated.registry
+            ? `已保存自定义 npm 源：${updated.registry}`
+            : "已恢复沿用本机 npm 默认源",
+      );
+    });
+  }
+
   async function perform(action: () => Promise<void>) {
     if (saving) return;
     setSaving(true);
@@ -215,6 +252,7 @@ export function Settings({
       try {
         const result = await invoke<{ latest: string; available: boolean }>("check_update");
         setUpdate(result.available ? "可更新到 " + result.latest : "已是最新版本");
+        refresh(n => n + 1);
       } catch (e) { setUpdate(String(e)); }
     });
   }
@@ -456,12 +494,57 @@ export function Settings({
                 <section className="settings-section">
                   <h3>CLI 自动更新</h3>
                   <div className="panel">
-                    <Info<Updates> topic="updates">{info => <>
-                      <Row title="更新策略"><span className="settings-val">{modes[info.mode] ?? info.mode}</span></Row>
-                      <Row title="上次检查" hint={info.checked ? new Date(info.checked).toLocaleString("zh-CN") : undefined}>
-                        <span className="settings-val">{info.outcome ? outcomes[info.outcome] ?? info.outcome : "暂无记录"}{info.latest && " · " + info.latest}</span>
+                    {updatesInfo ? <>
+                      <Row title="更新策略" hint="控制后台检查与自动升级行为">
+                        <div className="modes" role="group" aria-label="更新策略">
+                          {UPDATE_MODES.map(opt => <button
+                            type="button"
+                            key={opt.id}
+                            aria-pressed={updatesInfo.mode === opt.id}
+                            onClick={() => void saveUpdateConfig(opt.id)}>
+                            {opt.label}
+                          </button>)}
+                        </div>
                       </Row>
-                    </>}</Info>
+                      <div className="option option-stack">
+                        <div>
+                          <strong>npm 更新源（Registry）</strong>
+                          <small>留空沿用本机 npm 默认或作用域源；填入自定义地址后，检查与升级将优先使用该源</small>
+                        </div>
+                        <div className="settings-registry-row">
+                          <input
+                            type="url"
+                            className="mc-search settings-registry-input"
+                            placeholder="留空沿用本机 npm 默认配置，例如 https://registry.npmmirror.com"
+                            value={registryDraft}
+                            onChange={e => setRegistryDraft(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void saveUpdateConfig(updatesInfo.mode, registryDraft.trim());
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="action"
+                            disabled={saving || registryDraft.trim() === (updatesInfo.registry ?? "")}
+                            onClick={() => void saveUpdateConfig(updatesInfo.mode, registryDraft.trim())}>
+                            保存源
+                          </button>
+                          {updatesInfo.registry && <button
+                            type="button"
+                            className="action"
+                            disabled={saving}
+                            onClick={() => void saveUpdateConfig(updatesInfo.mode, "")}>
+                            恢复默认
+                          </button>}
+                        </div>
+                      </div>
+                      <Row title="上次检查" hint={updatesInfo.checked ? new Date(updatesInfo.checked).toLocaleString("zh-CN") : undefined}>
+                        <span className="settings-val">{updatesInfo.outcome ? outcomes[updatesInfo.outcome] ?? updatesInfo.outcome : "暂无记录"}{updatesInfo.latest && " · " + updatesInfo.latest}</span>
+                      </Row>
+                    </> : <div className="option"><p role="status">读取中…</p></div>}
                     <Row title="手动检查" hint="仅检查最新可用版本，不自动安装">
                       <button type="button" className="action" onClick={check}>检查更新</button>
                     </Row>

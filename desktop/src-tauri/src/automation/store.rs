@@ -60,6 +60,34 @@ pub(super) fn cleanup(db: &Connection, now: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+pub(super) fn delete_run(db: &Connection, run_id: i64) -> Result<(), String> {
+    let finished: Option<Option<i64>> = db
+        .query_row("SELECT finished FROM runs WHERE id=?", [run_id], |r| {
+            r.get(0)
+        })
+        .optional()
+        .db()?;
+    match finished {
+        None => return Err("找不到该执行记录".into()),
+        Some(None) => return Err("正在运行的记录不能删除，请先停止执行".into()),
+        Some(Some(_)) => {}
+    }
+    db.execute(
+        "DELETE FROM runs WHERE id=? AND finished IS NOT NULL",
+        [run_id],
+    )
+    .db()?;
+    Ok(())
+}
+
+pub(super) fn clear_history(db: &Connection, task_id: i64) -> Result<usize, String> {
+    db.execute(
+        "DELETE FROM runs WHERE task=? AND finished IS NOT NULL",
+        [task_id],
+    )
+    .db()
+}
+
 pub(super) fn list(db: &Connection) -> rusqlite::Result<Vec<Value>> {
     let mut stmt=db.prepare("SELECT t.id,t.spec,t.builtin,t.due,r.id,r.started,r.status
         FROM tasks t LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task=t.id ORDER BY id DESC LIMIT 1)

@@ -197,6 +197,53 @@ pub async fn settings_info(window: tauri::WebviewWindow, topic: String) -> Resul
     query(&topic).await
 }
 
+fn valid_registry_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed.len() <= 512
+        && (trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+        && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+        && !trimmed.contains('@')
+}
+
+#[tauri::command]
+pub async fn configure_cli_update(
+    window: tauri::WebviewWindow,
+    mode: String,
+    registry: Option<String>,
+) -> Result<Value, String> {
+    check_main(&window)?;
+    let sub = match mode.as_str() {
+        "check" => "check-only",
+        "install" => "enable",
+        "off" => "disable",
+        _ => return Err("不支持的自动更新策略".into()),
+    };
+    let clean_registry = match registry {
+        Some(ref r) => {
+            if !valid_registry_url(r) {
+                return Err(
+                    "请输入合法的 http:// 或 https:// npm 源地址（不要包含账号密码）".into(),
+                );
+            }
+            Some(r.trim().to_owned())
+        }
+        None => None,
+    };
+    let _guard = CLI.lock().await;
+    let mut args = vec!["system", "auto-update", sub];
+    let reg_arg: String;
+    if let Some(reg) = clean_registry {
+        reg_arg = reg;
+        args.push("--registry");
+        args.push(&reg_arg);
+    }
+    invoke_cli_args(&["--yes"], &args, 15).await?;
+    execute("updates", command("updates")?).await
+}
+
 #[tauri::command]
 pub async fn check_update(window: tauri::WebviewWindow) -> Result<Value, String> {
     check_main(&window)?;
@@ -749,7 +796,14 @@ mod tests {
         assert!(command("themes").is_err());
         assert!(valid_skill_name("code-review"));
         assert!(!valid_skill_name("../secret"));
+        assert!(valid_pref_id("pref_1"));
         assert!(!valid_pref_id("bad id"));
+        assert!(valid_registry_url(""));
+        assert!(valid_registry_url("https://registry.npmmirror.com"));
+        assert!(!valid_registry_url("ftp://example.com"));
+        assert!(!valid_registry_url(
+            "https://user:pass@registry.example.com"
+        ));
         assert!(safe_artifact_path("C:\\Windows\\System32\\cmd.exe").is_err());
         for task in [
             "runtime",
