@@ -14,6 +14,7 @@
 .sleep .character .closed { opacity:1; }
 .thinking .seal { transform:none; }
 .thinking :is(.signal,.flame) { opacity:1; }
+.alerting .signal { opacity:1; }
 @media (prefers-reduced-motion:no-preference) {
   .pet:not(.sleep) .character { animation:breathe 3.4s ease-in-out infinite; }
   .pet:not(.sleep) .ghost { animation:drift 4s ease-in-out infinite; }
@@ -30,6 +31,15 @@
   .pet:not(.sleep):hover .cat { animation:stretch .8s ease; }
   .pet:not(.sleep):hover .ninja { animation:dash .48s ease; }
   .pet:not(.sleep):hover .character:not(.cat,.ninja) { animation:hello .48s ease-out; }
+  .pet.alerting .character { animation:notify-hop .68s ease-out 2; }
+  .pet.alerting .tail { animation:wag .22s ease-in-out infinite alternate; }
+  .pet.alerting .ears { animation:twitch .7s ease infinite; }
+  .pet.alerting .signal { animation:pulse .45s infinite alternate; }
+  .pet.alerting .star { animation:twinkle .8s infinite; }
+  .pet.alerting .scarf { animation:wag .35s ease-in-out infinite alternate; }
+  .pet .alert-badge { animation:alert-breathe 2.2s ease-in-out infinite; }
+  .pet .alert-badge[data-level="urgent"] { animation:urgent-ring 1.5s ease-in-out infinite; }
+  .pet .notice { animation:notice-in .22s ease-out; }
   .pet.dragging .character,.pet:active .character { animation:none !important; transform:rotate(12deg) translateY(3%); }
   .pet.thinking .dots { animation:pulse .7s ease-in-out infinite alternate; }
 }
@@ -46,3 +56,20 @@
 
 @keyframes stretch { 50% { transform:scale(.93,1.08) translateY(-2%); } }
 @keyframes dash { 40% { transform:translateX(9%) skewX(-10deg); opacity:.25; } 60% { transform:translateX(-9%); } }
+@keyframes notify-hop {
+  0%,100% { transform:none; }
+  30% { transform:translateY(-8%) rotate(-5deg) scale(1.03); }
+  62% { transform:translateY(1%) rotate(4deg); }
+}
+@keyframes notice-in {
+  from { opacity:0; transform:translateY(5px) scale(.94); }
+  to { opacity:1; transform:none; }
+}
+@keyframes alert-breathe {
+  0%,100% { transform:scale(1); }
+  50% { transform:scale(1.08); }
+}
+@keyframes urgent-ring {
+  0%,100% { box-shadow:0 0 0 1.5px rgba(255,209,102,.9), 0 2px 6px rgba(23,57,73,.35); }
+  50% { box-shadow:0 0 0 3.5px rgba(255,209,102,.25), 0 2px 6px rgba(23,57,73,.35); }
+}

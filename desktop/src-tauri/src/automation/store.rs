@@ -63,6 +63,7 @@ pub(super) fn cleanup(db: &Connection, now: i64) -> rusqlite::Result<()> {
 pub(super) fn list(db: &Connection) -> rusqlite::Result<Vec<Value>> {
     let mut stmt=db.prepare("SELECT t.id,t.spec,t.builtin,t.due,r.id,r.started,r.status
         FROM tasks t LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task=t.id ORDER BY id DESC LIMIT 1)
+        WHERE json_extract(t.spec,'$.schedule')!='once'
         ORDER BY t.builtin,t.id DESC")?;
     let rows=stmt.query_map([],|r|Ok(json!({
         "id":r.get::<_,i64>(0)?, "spec":serde_json::from_str::<Value>(&r.get::<_,String>(1)?).unwrap_or_default(),
@@ -70,6 +71,56 @@ pub(super) fn list(db: &Connection) -> rusqlite::Result<Vec<Value>> {
         "run":r.get::<_,Option<i64>>(4)?, "started":r.get::<_,Option<i64>>(5)?, "status":r.get::<_,Option<String>>(6)?
     })))?;
     rows.collect()
+}
+
+pub(super) fn runs_feed(db: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut stmt = db.prepare(
+        "SELECT r.id,r.task,r.started,r.finished,r.status,r.manual,substr(r.result,1,180),t.spec
+         FROM runs r JOIN tasks t ON t.id=r.task
+         ORDER BY (r.finished IS NULL) DESC, r.id DESC LIMIT 40",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let spec = serde_json::from_str::<Value>(&r.get::<_, String>(7)?).unwrap_or_default();
+        Ok(json!({
+            "id": r.get::<_, i64>(0)?,
+            "task": r.get::<_, i64>(1)?,
+            "started": r.get::<_, i64>(2)?,
+            "finished": r.get::<_, Option<i64>>(3)?,
+            "status": r.get::<_, String>(4)?,
+            "manual": r.get::<_, bool>(5)?,
+            "summary": r.get::<_, String>(6)?,
+            "name": spec["name"],
+            "kind": spec["kind"],
+            "schedule": spec["schedule"],
+        }))
+    })?;
+    rows.collect()
+}
+
+pub(super) fn create_once(
+    db: &Connection,
+    name: &str,
+    content: &str,
+    now: i64,
+) -> Result<i64, String> {
+    let spec = Spec {
+        name: name.trim().to_owned(),
+        kind: "ai".into(),
+        content: content.trim().to_owned(),
+        schedule: "once".into(),
+        minutes: 15,
+        time: "09:00".into(),
+        weekday: 1,
+        catch_up: true,
+        notify: "always".into(),
+    };
+    spec.validate()?;
+    db.execute(
+        "INSERT INTO tasks(spec,due) VALUES(?,?)",
+        params![json!(spec).to_string(), now],
+    )
+    .db()?;
+    Ok(db.last_insert_rowid())
 }
 
 pub(super) fn history(db: &Connection, id: i64, before: i64) -> rusqlite::Result<Vec<Value>> {
@@ -196,12 +247,17 @@ pub(super) fn claim(
     };
     let spec = spec(&raw)?;
     if let Some(at) = due.filter(|at| *at <= now) {
-        tx.execute("UPDATE tasks SET due=? WHERE id=?", [spec.next(now), id])
-            .db()?;
-        if manual.is_none() && now - at >= 60 && !spec.catch_up {
-            tx.execute("INSERT INTO runs(task,started,finished,status,result,manual) VALUES(?1,?2,?2,'skipped','已跳过错过的计划',0)",[id,now]).db()?;
-            tx.commit().db()?;
-            return Ok(None);
+        if spec.schedule == "once" {
+            tx.execute("UPDATE tasks SET due=NULL WHERE id=?", [id])
+                .db()?;
+        } else {
+            tx.execute("UPDATE tasks SET due=? WHERE id=?", [spec.next(now), id])
+                .db()?;
+            if manual.is_none() && now - at >= 60 && !spec.catch_up {
+                tx.execute("INSERT INTO runs(task,started,finished,status,result,manual) VALUES(?1,?2,?2,'skipped','已跳过错过的计划',0)",[id,now]).db()?;
+                tx.commit().db()?;
+                return Ok(None);
+            }
         }
     }
     tx.execute(
@@ -264,7 +320,8 @@ pub(super) fn finish(
             params![key, job.id],
         )?;
     }
-    if send && (manual || due.is_some()) {
+    let deliver = send && (manual || due.is_some() || job.spec.schedule == "once");
+    if deliver {
         let suffix = if status == "failed" {
             " · 执行失败"
         } else {
@@ -279,5 +336,5 @@ pub(super) fn finish(
         )?;
     }
     tx.commit()?;
-    Ok(send && (manual || due.is_some()))
+    Ok(deliver)
 }

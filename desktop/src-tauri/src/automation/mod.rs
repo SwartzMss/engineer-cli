@@ -80,28 +80,43 @@ fn message(db: &Connection, run: i64, title: &str, body: &str, at: i64) -> rusql
     Ok(())
 }
 
-fn changed(app: &AppHandle, title: Option<&str>) {
-    let _ = app.emit_to("settings", "automation-changed", ());
-    if let Some(title) = title {
-        let _ = app.emit_to("inbox", "inbox-changed", ());
-        let quiet = app
-            .state::<Engine>()
-            .inner
-            .lock()
-            .unwrap()
-            .db
-            .query_row("SELECT quiet FROM config WHERE id=1", [], |r| {
-                r.get::<_, bool>(0)
-            })
-            .unwrap_or(true);
-        if !quiet && !title.is_empty() {
-            let _ = app.emit_to("pet", "notice", title.chars().take(12).collect::<String>());
+fn changed(app: &AppHandle, notice: Option<(&str, &str)>) {
+    let _ = app.emit_to("main", "automation-changed", ());
+    let _ = app.emit_to("main", "inbox-changed", ());
+    let alerts = {
+        let engine = app.state::<Engine>();
+        let inner = engine.inner.lock().unwrap();
+        inbox::alert_state(&inner.db).ok()
+    };
+    if let Some(alerts) = alerts {
+        let name = app.state::<crate::settings::Preferences>().current_name();
+        let _ = app.emit_to("pet", "pet-alerts", &alerts);
+        let _ = app.emit_to("main", "pet-alerts", &alerts);
+        if let Some(tray) = app.tray_by_id("tray") {
+            let _ = tray.set_tooltip(Some(inbox::tray_tooltip(name, &alerts)));
+        }
+        if let Some((title, level)) = notice {
+            let quiet = alerts["quiet"] == true;
+            if !quiet && !title.is_empty() {
+                let _ = app.emit_to(
+                    "pet",
+                    "notice",
+                    json!({
+                        "text": title.chars().take(24).collect::<String>(),
+                        "level": level,
+                    }),
+                );
+            }
         }
     }
 }
 
 #[tauri::command]
 pub fn monitor_ready(app: AppHandle, engine: State<'_, Engine>) {
+    {
+        let inner = engine.inner.lock().unwrap();
+        inbox::sync_pet(&app, &inner.db);
+    }
     engine.start.call_once(|| {
         tauri::async_runtime::spawn(async move {
             let mut clean_at = now() + 3600;
@@ -133,8 +148,8 @@ pub fn automation_action(
     id: i64,
     input: Option<Value>,
 ) -> Result<Value, String> {
-    if window.label() != "settings" {
-        return Err("请在设置中打开自动化".into());
+    if window.label() != "main" {
+        return Err("请在主窗口操作自动化".into());
     }
     let input = input.unwrap_or_default();
     if action == "run" {
@@ -143,20 +158,74 @@ pub fn automation_action(
         }
         return Ok(Value::Null);
     }
+    if action == "dispatch" {
+        let name = input["name"].as_str().unwrap_or("");
+        let content = input["content"].as_str().unwrap_or("");
+        let task_id = {
+            let inner = engine.inner.lock().unwrap();
+            store::create_once(&inner.db, name, content, now())?
+        };
+        let started = launch(&app, Some(task_id))?;
+        let run_id = {
+            let inner = engine.inner.lock().unwrap();
+            inner
+                .db
+                .query_row(
+                    "SELECT id FROM runs WHERE task=? ORDER BY id DESC LIMIT 1",
+                    [task_id],
+                    |r| r.get::<_, i64>(0),
+                )
+                .ok()
+        };
+        return Ok(json!({ "task": task_id, "run": run_id, "queued": !started }));
+    }
     let mut inner = engine.inner.lock().unwrap();
     let db = &inner.db;
     match action.as_str() {
         "list" => return Ok(json!(store::list(db).db()?)),
+        "runs" => {
+            let mut items = store::runs_feed(db).db()?;
+            for item in &mut items {
+                if let Some(run_id) = item["id"].as_i64() {
+                    item["hasApproval"] = json!(inner
+                        .active
+                        .get(&run_id)
+                        .and_then(|a| a.approval.as_ref())
+                        .is_some());
+                }
+            }
+            return Ok(json!(items));
+        }
         "history" => {
             return Ok(json!(
                 store::history(db, id, input.as_i64().unwrap_or(0)).db()?
             ))
         }
         "detail" => {
-            let mut data=db.query_row("SELECT task,started,finished,status,result,manual FROM runs WHERE id=?",[id],|r|Ok(json!({
-                "id":id,"task":r.get::<_,i64>(0)?,"started":r.get::<_,i64>(1)?,"finished":r.get::<_,Option<i64>>(2)?,
-                "status":r.get::<_,String>(3)?,"result":r.get::<_,String>(4)?,"manual":r.get::<_,bool>(5)?
-            }))).map_err(|_|"执行记录已删除或过期")?;
+            let mut data = db
+                .query_row(
+                    "SELECT r.task,r.started,r.finished,r.status,r.result,r.manual,t.spec
+                     FROM runs r JOIN tasks t ON t.id=r.task WHERE r.id=?",
+                    [id],
+                    |r| {
+                        let spec = serde_json::from_str::<Value>(&r.get::<_, String>(6)?)
+                            .unwrap_or_default();
+                        Ok(json!({
+                            "id": id,
+                            "task": r.get::<_, i64>(0)?,
+                            "started": r.get::<_, i64>(1)?,
+                            "finished": r.get::<_, Option<i64>>(2)?,
+                            "status": r.get::<_, String>(3)?,
+                            "result": r.get::<_, String>(4)?,
+                            "manual": r.get::<_, bool>(5)?,
+                            "name": spec["name"],
+                            "kind": spec["kind"],
+                            "content": spec["content"],
+                            "schedule": spec["schedule"],
+                        }))
+                    },
+                )
+                .map_err(|_| "执行记录已删除或过期")?;
             data["approval"] = json!(inner.active.get(&id).and_then(|a| a.approval.as_ref()));
             return Ok(data);
         }
@@ -182,11 +251,18 @@ pub fn automation_action(
                 .db
                 .execute("UPDATE runs SET status='running' WHERE id=?", [id])
                 .db()?;
+            inner
+                .db
+                .execute(
+                    "UPDATE messages SET read=1 WHERE run=? AND title LIKE '% · 待授权'",
+                    [id],
+                )
+                .db()?;
         }
         _ => {
             let result = store::modify(db, &action, id, input, now())?;
             drop(inner);
-            changed(&app, (action == "delete").then_some(""));
+            changed(&app, (action == "delete").then_some(("", "info")));
             return Ok(json!(result));
         }
     }
@@ -230,7 +306,15 @@ fn launch(app: &AppHandle, manual: Option<i64>) -> Result<bool, String> {
             store::finish(&mut inner.db, &job, status, &body, key, now())
         };
         match sent {
-            Ok(notify) => changed(&app, notify.then_some(job.spec.name.as_str())),
+            Ok(notify) => {
+                let title = if status == "failed" {
+                    format!("{} · 执行失败", job.spec.name)
+                } else {
+                    job.spec.name.clone()
+                };
+                let level = if status == "failed" { "warn" } else { "info" };
+                changed(&app, notify.then_some((title.as_str(), level)));
+            }
             Err(e) => eprintln!("无法保存执行结果：{e}"),
         }
     });
@@ -256,7 +340,7 @@ fn approval(app: &AppHandle, job: &Job, request: Value) -> Result<(), String> {
         tx.commit().db()?;
         inner.active.get_mut(&job.run).ok_or("执行已结束")?.approval = Some(request);
     }
-    changed(app, Some(&title));
+    changed(app, Some((&title, "urgent")));
     Ok(())
 }
 

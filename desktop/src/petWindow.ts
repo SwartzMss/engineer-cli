@@ -16,8 +16,8 @@ export function load(): Layout {
   }
 }
 
-type Appearance = {character:CharacterId; size:PetSize; compact:boolean|null};
-export async function setupPet(showCharacter:(id:CharacterId)=>void) {
+type Appearance = {character:CharacterId; size:PetSize; compact:boolean|null; sound?:boolean};
+export async function setupPet(showAppearance:(character:CharacterId, sound:boolean)=>void) {
   const pet = getCurrentWindow();
   let { compact, point } = load();
 
@@ -33,7 +33,7 @@ export async function setupPet(showCharacter:(id:CharacterId)=>void) {
 
   let lastSide = 0;
   async function apply(prefs:Appearance) {
-    showCharacter(prefs.character);
+    showAppearance(prefs.character, prefs.sound !== false);
     const next = prefs.compact ?? compact;
     const side = petSide(prefs.size, next);
     if (side === lastSide) return;

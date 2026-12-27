@@ -1,0 +1,32 @@
+/* Shared design tokens for all Engineer Assistant windows (aligned with Stitch DESIGN.md) */
+:root {
+  --primary: #087765;
+  --primary-hover: #097766;
+  --primary-container: #e6f4f1;
+  --on-primary: #ffffff;
+  --on-primary-container: #00382e;
+
+  --surface: #f2f7f6;
+  --surface-card: #ffffff;
+  --surface-muted: #f7fbfa;
+
+  --on-surface: #152e40;
+  --on-surface-strong: #173949;
+  --on-surface-variant: #536b76;
+
+  --outline: #bfd3ce;
+  --outline-variant: #dce9e6;
+
+  --warning: #9a5308;
+  --warning-container: #fff3dc;
+  --error: #a6362b;
+  --error-container: #fdece9;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+
+  --font-sans: "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "Segoe UI", monospace;
+}

@@ -58,8 +58,9 @@ impl Spec {
         }
         if !matches!(
             self.schedule.as_str(),
-            "interval" | "daily" | "workdays" | "weekly"
-        ) || !(1..=10080).contains(&self.minutes)
+            "once" | "interval" | "daily" | "workdays" | "weekly"
+        ) || (self.schedule == "once" && self.kind == "cli")
+            || !(1..=10080).contains(&self.minutes)
             || !(1..=7).contains(&self.weekday)
             || self.time.len() != 5
             || NaiveTime::parse_from_str(&self.time, "%H:%M").is_err()
@@ -71,6 +72,9 @@ impl Spec {
 
     // Local wall-clock schedules skip nonexistent times and fire only once on clock rollback.
     pub fn next(&self, now: i64) -> i64 {
+        if self.schedule == "once" {
+            return now;
+        }
         if self.schedule == "interval" {
             return now + self.minutes * 60;
         }

@@ -12,15 +12,15 @@ mod cli;
 mod inbox;
 mod settings;
 
-fn window_label(page: &str) -> Result<&str, String> {
+fn valid_page(page: &str) -> Result<(), String> {
     match page {
-        "notifications" | "skills" | "about" | "automation" => Ok("settings"),
-        "settings" | "chat" | "inbox" => Ok(page),
+        "chat" | "workbench" | "inbox" | "automation" | "settings" | "general" | "wardrobe"
+        | "skills" | "preferences" | "capabilities" | "notifications" | "about" => Ok(()),
         name if name
             .strip_prefix("run-")
             .is_some_and(|n| n.parse::<u64>().is_ok()) =>
         {
-            Ok("settings")
+            Ok(())
         }
         _ => Err("未知页面".into()),
     }
@@ -28,13 +28,11 @@ fn window_label(page: &str) -> Result<&str, String> {
 
 #[tauri::command]
 async fn show_status(app: AppHandle, page: String) -> Result<(), String> {
-    let label = window_label(&page)?;
-    if let Some(window) = app.get_webview_window(label) {
-        if label != page {
-            window
-                .emit_to(label, "settings-page", &page)
-                .map_err(|e| e.to_string())?;
-        }
+    valid_page(&page)?;
+    if let Some(window) = app.get_webview_window("main") {
+        window
+            .emit_to("main", "navigate", &page)
+            .map_err(|e| e.to_string())?;
         return window
             .unminimize()
             .and_then(|_| window.show())
@@ -46,14 +44,17 @@ async fn show_status(app: AppHandle, page: String) -> Result<(), String> {
         .app
         .windows
         .iter()
-        .find(|w| w.label == label)
+        .find(|w| w.label == "main")
         .ok_or("找不到窗口配置")?
         .clone();
+    let name = app.state::<settings::Preferences>().current_name();
+    config.title = settings::window_title("main", name);
     config.url = tauri::WebviewUrl::App(format!("index.html#{page}").into());
-    tauri::WebviewWindowBuilder::from_config(&app, &config)
+    let built = tauri::WebviewWindowBuilder::from_config(&app, &config)
         .and_then(|builder| builder.build())
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    settings::apply_window_identity(&app, &built);
+    Ok(())
 }
 
 fn open(app: &AppHandle, page: &str) {
@@ -66,9 +67,9 @@ fn open(app: &AppHandle, page: &str) {
     });
 }
 
-struct Menus {
+pub(crate) struct Menus {
     assistant: Menu<tauri::Wry>,
-    toggle: MenuItem<tauri::Wry>,
+    pub(crate) toggle: MenuItem<tauri::Wry>,
     edit: Menu<tauri::Wry>,
     copy: Menu<tauri::Wry>,
 }
@@ -81,8 +82,8 @@ async fn context_menu(
 ) -> Result<(), String> {
     let menu = match window.label() {
         "pet" => &menus.assistant,
-        "chat" if editable => &menus.edit,
-        "chat" => &menus.copy,
+        "main" if editable => &menus.edit,
+        "main" => &menus.copy,
         _ => return Ok(()),
     };
     window.popup_menu(menu).map_err(|e| e.to_string())
@@ -90,15 +91,17 @@ async fn context_menu(
 
 fn set_visible(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     if let Some(pet) = app.get_webview_window("pet") {
+        let name = app.state::<settings::Preferences>().current_name();
+        let _ = pet.set_title(name);
         if visible {
             pet.show()?
         } else {
             pet.hide()?
         }
         app.state::<Menus>().toggle.set_text(if visible {
-            "隐藏小跃"
+            format!("隐藏{name}")
         } else {
-            "显示小跃"
+            format!("显示{name}")
         })?;
     }
     Ok(())
@@ -118,8 +121,13 @@ fn main() {
             settings::configure,
             settings::pet_ready,
             settings::reset_position,
+            settings::sync_character_icon,
             cli::settings_info,
             cli::check_update,
+            cli::cli_skill_action,
+            cli::cli_preferences,
+            cli::cli_personality_html,
+            cli::open_local_artifact,
             show_status,
             context_menu,
             automation::monitor_ready,
@@ -130,9 +138,13 @@ fn main() {
         .setup(|app| {
             automation::start(app.handle())?;
             settings::start(app.handle())?;
-            let toggle = MenuItem::with_id(app, "toggle", "显示小跃", true, None::<&str>)?;
+            let name = app.state::<settings::Preferences>().current_name();
+            let toggle =
+                MenuItem::with_id(app, "toggle", format!("显示{name}"), true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
                 .text("chat", "AI 对话")
+                .text("workbench", "能力中心")
+                .text("automation", "任务中心")
                 .text("inbox", "消息中心")
                 .separator()
                 .item(&toggle)
@@ -152,9 +164,9 @@ fn main() {
                     .build()?,
                 copy: MenuBuilder::new(app).copy_with_text("复制").build()?,
             });
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("小跃 · Engineer CLI")
+                .tooltip(format!("{name} · Engineer CLI"))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, event| {
@@ -170,7 +182,9 @@ fn main() {
                     }
                 })
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    page @ ("chat" | "inbox" | "settings") => open(app, page),
+                    page @ ("chat" | "workbench" | "automation" | "inbox" | "settings") => {
+                        open(app, page)
+                    }
                     "toggle" => {
                         if let Some(pet) = app.get_webview_window("pet") {
                             if let Err(e) = pet.is_visible().and_then(|v| set_visible(app, !v)) {
@@ -188,7 +202,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "chat" && matches!(event, WindowEvent::Destroyed) {
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
                 window.state::<chat::Chat>().cancel();
                 let _ = window.emit_to("pet", "thinking", false);
             }
@@ -205,26 +219,35 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::window_label;
+    use super::valid_page;
 
     #[test]
-    fn tray_entries_have_separate_on_demand_windows() {
+    fn workspace_uses_single_on_demand_main_window() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let windows = config["app"]["windows"].as_array().unwrap();
-        for page in ["chat", "inbox", "settings"] {
-            let label = window_label(page).unwrap();
-            assert_eq!(label, page);
-            let window = windows.iter().find(|w| w["label"] == label).unwrap();
-            assert_eq!(window["create"], false);
+        assert_eq!(windows.len(), 2);
+        let main = windows.iter().find(|w| w["label"] == "main").unwrap();
+        assert_eq!(main["create"], false);
+        assert!(windows.iter().any(|w| w["label"] == "pet"));
+        for page in [
+            "chat",
+            "workbench",
+            "inbox",
+            "automation",
+            "settings",
+            "general",
+            "wardrobe",
+            "skills",
+            "preferences",
+            "capabilities",
+            "notifications",
+            "about",
+            "run-12",
+        ] {
+            assert!(valid_page(page).is_ok());
         }
-        for page in ["notifications", "skills", "about", "automation"] {
-            assert_eq!(window_label(page).unwrap(), "settings");
-        }
-        assert_eq!(window_label("run-12").unwrap(), "settings");
-        assert!(windows.iter().all(|w| w["label"] != "automation"));
-        assert!(window_label("status").is_err());
-        assert!(windows.iter().all(|w| w["label"] != "status"));
-        assert!(window_label("pet").is_err());
+        assert!(valid_page("status").is_err());
+        assert!(valid_page("pet").is_err());
     }
 }
