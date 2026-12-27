@@ -1,6 +1,14 @@
 use crate::{chat, inbox, set_visible};
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
 use tauri::{image::Image, AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 
@@ -8,6 +16,7 @@ pub struct Preferences {
     path: PathBuf,
     values: Mutex<Value>,
     icon: Mutex<Option<Image<'static>>>,
+    tray_anim: Arc<AtomicU64>,
 }
 
 pub fn character_name(id: &str) -> &'static str {
@@ -82,6 +91,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         path,
         values: Mutex::new(values),
         icon: Mutex::new(None),
+        tray_anim: Arc::new(AtomicU64::new(0)),
     });
     Ok(())
 }
@@ -93,6 +103,7 @@ pub fn sync_character_icon(
     state: State<'_, Preferences>,
     rgba: Vec<u8>,
     tray_rgba: Option<Vec<u8>>,
+    tray_frames: Option<Vec<Vec<u8>>>,
     width: u32,
     height: u32,
 ) -> Result<(), String> {
@@ -104,17 +115,51 @@ pub fn sync_character_icon(
         return Err("无效图标尺寸".into());
     }
     let icon = Image::new_owned(rgba, width, height);
-    let tray_icon = match tray_rgba {
-        Some(bytes) if bytes.len() == expected => Image::new_owned(bytes, width, height),
-        _ => icon.clone(),
-    };
     *state.icon.lock().unwrap() = Some(icon.clone());
-    if let Some(tray) = app.tray_by_id("tray") {
-        let _ = tray.set_icon(Some(tray_icon));
-    }
     for label in ["pet", "main"] {
         if let Some(win) = app.get_webview_window(label) {
             let _ = win.set_icon(icon.clone());
+        }
+    }
+
+    let anim_gen = state.tray_anim.fetch_add(1, Ordering::SeqCst) + 1;
+    let frames: Vec<Image<'static>> = tray_frames
+        .unwrap_or_default()
+        .into_iter()
+        .take(8)
+        .filter(|b| b.len() == expected)
+        .map(|b| Image::new_owned(b, width, height))
+        .collect();
+
+    if frames.len() > 1 {
+        if let Some(tray) = app.tray_by_id("tray") {
+            let _ = tray.set_icon(Some(frames[0].clone()));
+        }
+        let counter = state.tray_anim.clone();
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut idx = 0usize;
+            loop {
+                tokio::time::sleep(Duration::from_millis(240)).await;
+                if counter.load(Ordering::SeqCst) != anim_gen {
+                    break;
+                }
+                idx = (idx + 1) % frames.len();
+                let Some(tray) = handle.tray_by_id("tray") else {
+                    break;
+                };
+                if tray.set_icon(Some(frames[idx].clone())).is_err() {
+                    break;
+                }
+            }
+        });
+    } else {
+        let tray_icon = match tray_rgba {
+            Some(bytes) if bytes.len() == expected => Image::new_owned(bytes, width, height),
+            _ => frames.into_iter().next().unwrap_or_else(|| icon.clone()),
+        };
+        if let Some(tray) = app.tray_by_id("tray") {
+            let _ = tray.set_icon(Some(tray_icon));
         }
     }
     Ok(())

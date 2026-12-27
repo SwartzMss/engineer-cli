@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PlusIcon } from "./ChatHistory";
 import { AgentGlyph } from "./AgentGlyph";
+import { MarkdownView } from "./MarkdownView";
 import { basename, extractArtifactPaths, openLocalArtifact } from "./artifacts";
 import type { AgentProfile } from "./agentsStore";
 import "./automation.css";
@@ -66,7 +67,12 @@ type Run = {
   approval?: { id: number; title: string; input?: unknown; locations?: unknown };
 };
 type RunStreamEvent = { run: number; tool?: string; text?: string };
-type FeedFilter = "unread" | "pending" | "all";
+type FeedFilter = "unread" | "all";
+type Selection =
+  | { kind: "message"; id: number }
+  | { kind: "feed" }
+  | { kind: "task"; id: number }
+  | null;
 type FeedMessage = {
   id: number;
   run: number;
@@ -194,8 +200,14 @@ function PlayIcon() {
     <path d="M5 3.4 12.6 8 5 12.6V3.4Z" />
   </svg>;
 }
-function isPendingMessage(msg: FeedMessage) {
-  return msg.status === "waiting" || (!msg.read && msg.status === "failed");
+function formatShortRelative(ms: number) {
+  const diff = Date.now() - ms;
+  if (diff >= 0 && diff < 60_000) return "刚刚";
+  if (diff >= 60_000 && diff < 3_600_000) return `${Math.floor(diff / 60_000)}分`;
+  if (diff >= 3_600_000 && diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}小时`;
+  if (diff >= 86_400_000 && diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}天`;
+  const date = new Date(ms);
+  return date.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
 }
 
 function formatCompactTime(ms: number) {
@@ -212,6 +224,34 @@ function formatCompactTime(ms: number) {
     return date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   }
   return date.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
+}
+
+function CheckIcon() {
+  return <svg className="mc-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3.2 8.4 6.5 11.6 12.8 4.8" />
+  </svg>;
+}
+function CheckAllIcon() {
+  return <svg className="mc-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M1.8 8.4 4.8 11.4 10.6 5.2" />
+    <path d="M7.6 11.4 14.2 4.6" />
+  </svg>;
+}
+function ArchiveListIcon() {
+  return <svg className="mc-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.5 4h11M2.5 8h11M2.5 12h7" />
+  </svg>;
+}
+function TrashMiniIcon() {
+  return <svg className="mc-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3.2 4.5h9.6M6 4.5V3.2a.7.7 0 0 1 .7-.7h2.6a.7.7 0 0 1 .7.7v1.3M4.6 4.5l.6 8.3a1 1 0 0 0 1 .9h3.6a1 1 0 0 0 1-.9l.6-8.3" />
+  </svg>;
+}
+function AlertCircleIcon() {
+  return <svg className="mc-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="8" cy="8" r="6" />
+    <path d="M8 5v3.5M8 11h.01" />
+  </svg>;
 }
 
 function ActivityIcon() {
@@ -531,13 +571,12 @@ export function Automation({
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState(0);
-  const [selectedTaskId, setSelectedTaskId] = useState<number | "feed" | null>(
-    target.name === "feed" ? "feed" : null,
+  const [selection, setSelection] = useState<Selection>(
+    target.name === "feed" ? { kind: "feed" } : null,
   );
   const [modalMode, setModalMode] = useState<null | "new" | Task>(null);
   const [feedBox, setFeedBox] = useState<InboxSnapshot>({ messages: [], unread: 0, waiting: 0 });
-  const [feedFilter, setFeedFilter] = useState<FeedFilter>("unread");
-  const [expandedMsgId, setExpandedMsgId] = useState<number | null>(null);
+  const [feedFilter, setFeedFilter] = useState<FeedFilter>("all");
   const [runs, setRuns] = useState<Run[]>([]);
   const [hasMoreRuns, setHasMoreRuns] = useState(false);
   const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
@@ -556,17 +595,21 @@ export function Automation({
   const [busy, setBusy] = useState(false);
   const [refresh, reload] = useState(0);
   const lastTarget = useRef("");
-  const lastTaskRef = useRef<number | "feed" | null>(null);
+  const pendingFeedOpen = useRef(target.name === "feed");
+  const lastTaskRef = useRef<number | null>(null);
   const expandedRunRef = useRef<number | null>(null);
   expandedRunRef.current = expandedRunId;
+
+  const selectedTaskId = selection?.kind === "task" ? selection.id : null;
+  const activeMessageId = selection?.kind === "message" ? selection.id : null;
 
   useEffect(() => {
     if (lastTarget.current === target.name) return;
     lastTarget.current = target.name;
     if (target.name === "feed") {
       setModalMode(null);
-      setSelectedTaskId("feed");
-      setFeedFilter("unread");
+      pendingFeedOpen.current = true;
+      reload(x => x + 1);
       return;
     }
     if (/^run-\d+$/.test(target.name)) {
@@ -576,7 +619,7 @@ export function Automation({
       setExpandedRunId(rid);
       void command<Run>("detail", rid).then(data => {
         setDetail(data);
-        setSelectedTaskId(data.task);
+        setSelection({ kind: "task", id: data.task });
         setStreamTools(data.tools ?? []);
         setStreamText(data.result ?? "");
       }).catch(e => setError(String(e)));
@@ -625,29 +668,64 @@ export function Automation({
       invoke<InboxSnapshot>("inbox_state"),
     ]).then(([list, box]) => {
       if (!live) return;
+      const msgs = box.messages ?? [];
       setTasks(list);
       setFeedBox({
-        messages: box.messages ?? [],
+        messages: msgs,
         unread: box.unread ?? 0,
         waiting: box.waiting ?? 0,
       });
-      setSelectedTaskId(cur => {
-        if (cur === "feed") return "feed";
-        if (cur === null) {
-          if ((box.unread ?? 0) > 0 || (box.waiting ?? 0) > 0) return "feed";
-          return list[0]?.id ?? "feed";
+
+      if (pendingFeedOpen.current) {
+        pendingFeedOpen.current = false;
+        const firstActive = msgs.find(m => m.status === "waiting")
+          ?? msgs.find(m => !m.read && m.status === "failed")
+          ?? msgs.find(m => !m.read);
+        if (firstActive) {
+          setSelection({ kind: "message", id: firstActive.id });
+          setExpandedRunId(firstActive.run);
+          if (!firstActive.read) {
+            void invoke<InboxSnapshot>("inbox_action", { action: "read", id: firstActive.id })
+              .then(next => {
+                if (live) {
+                  setFeedBox({
+                    messages: next.messages ?? [],
+                    unread: next.unread ?? 0,
+                    waiting: next.waiting ?? 0,
+                  });
+                }
+              })
+              .catch(() => {});
+          }
+          return;
         }
-        return list.some(t => t.id === cur) ? cur : (list[0]?.id ?? "feed");
+        setSelection({ kind: "feed" });
+        setFeedFilter("all");
+        return;
+      }
+
+      setSelection(cur => {
+        if (cur?.kind === "feed") return cur;
+        if (cur?.kind === "message") {
+          if (msgs.some(m => m.id === cur.id)) return cur;
+          return list[0] ? { kind: "task", id: list[0].id } : { kind: "feed" };
+        }
+        if (cur?.kind === "task") {
+          return list.some(t => t.id === cur.id)
+            ? cur
+            : (list[0] ? { kind: "task", id: list[0].id } : { kind: "feed" });
+        }
+        return list[0] ? { kind: "task", id: list[0].id } : { kind: "feed" };
       });
     }).catch(e => { if (live) setError(String(e)); });
     return () => { live = false; };
   }, [refresh]);
 
   useEffect(() => {
-    if (typeof selectedTaskId !== "number") {
+    if (selectedTaskId === null) {
       setRuns([]);
       setHasMoreRuns(false);
-      if (selectedTaskId !== "feed") setExpandedRunId(null);
+      if (selection?.kind !== "message") setExpandedRunId(null);
       return;
     }
     const switchedTask = lastTaskRef.current !== selectedTaskId;
@@ -717,14 +795,21 @@ export function Automation({
     setError("");
     try {
       const next = await invoke<InboxSnapshot>("inbox_action", { action, id: id ?? null });
+      const nextMsgs = next.messages ?? [];
       setFeedBox({
-        messages: next.messages ?? [],
+        messages: nextMsgs,
         unread: next.unread ?? 0,
         waiting: next.waiting ?? 0,
       });
-      if (action === "delete" && id === expandedMsgId) {
-        setExpandedMsgId(null);
-        setExpandedRunId(null);
+      if (action === "delete" && id === activeMessageId) {
+        const nextActive = nextMsgs.find(m => m.status === "waiting" || !m.read);
+        if (nextActive) {
+          setSelection({ kind: "message", id: nextActive.id });
+          setExpandedRunId(nextActive.run);
+        } else {
+          setSelection({ kind: "feed" });
+          setExpandedRunId(null);
+        }
       }
       if (action === "delete") {
         setDeletingFeedMsg(null);
@@ -733,14 +818,10 @@ export function Automation({
     finally { setBusy(false); }
   }
 
-  function toggleFeedMessage(msg: FeedMessage) {
+  function openMessage(msg: FeedMessage) {
     setError("");
-    if (expandedMsgId === msg.id) {
-      setExpandedMsgId(null);
-      setExpandedRunId(null);
-      return;
-    }
-    setExpandedMsgId(msg.id);
+    setNotice("");
+    setSelection({ kind: "message", id: msg.id });
     setExpandedRunId(msg.run);
     if (!msg.read) void feedAction("read", msg.id);
   }
@@ -751,7 +832,7 @@ export function Automation({
     setExpandedRunId(runId);
     void command<Run>("detail", runId).then(data => {
       setDetail(data);
-      setSelectedTaskId(data.task);
+      setSelection({ kind: "task", id: data.task });
       setStreamTools(data.tools ?? []);
       setStreamText(data.result ?? "");
     }).catch(e => setError(String(e)));
@@ -766,13 +847,13 @@ export function Automation({
       const res = await command<number | null>(action, id, input);
       if (action === "save") {
         setModalMode(null);
-        if (typeof res === "number" && res > 0) setSelectedTaskId(res);
+        if (typeof res === "number" && res > 0) setSelection({ kind: "task", id: res });
         setNotice("自动化规则已保存");
       }
       if (action === "delete") {
         setDeleting(null);
         setModalMode(null);
-        setSelectedTaskId(null);
+        setSelection(null);
         setNotice("已删除自动化规则");
       }
       if (action === "delete-run") {
@@ -807,17 +888,29 @@ export function Automation({
 
   const activeCount = tasks.filter(t => t.due !== null).length;
   const visibleTasks = tasks.filter(t => !filter || (filter === 1) === (t.due !== null));
-  const isFeedView = selectedTaskId === "feed";
-  const selectedTask = typeof selectedTaskId === "number" ? tasks.find(t => t.id === selectedTaskId) ?? null : null;
+  const isFeedArchiveView = selection?.kind === "feed";
+  const selectedTask = selectedTaskId !== null ? tasks.find(t => t.id === selectedTaskId) ?? null : null;
   const feedMessages = feedBox.messages;
-  const feedUnreadCount = feedMessages.filter(m => !m.read).length;
-  const feedReadCount = feedMessages.length - feedUnreadCount;
-  const feedPendingCount = feedMessages.filter(isPendingMessage).length;
-  const visibleFeed = feedMessages.filter(m => {
-    if (feedFilter === "unread") return !m.read;
-    if (feedFilter === "pending") return isPendingMessage(m);
-    return true;
-  });
+  const activeMessage = activeMessageId !== null ? feedMessages.find(m => m.id === activeMessageId) ?? null : null;
+  const feedUnreadCount = feedMessages.filter(m => !m.read || m.status === "waiting").length;
+  const feedReadCount = feedMessages.filter(m => m.read && m.status !== "waiting").length;
+  const sidebarActiveFeed = [...feedMessages]
+    .filter(m => m.status === "waiting" || !m.read || m.id === activeMessageId)
+    .sort((a, b) => {
+      const rank = (m: FeedMessage) => (m.status === "waiting" ? 0 : !m.read && m.status === "failed" ? 1 : !m.read ? 2 : 3);
+      return rank(a) - rank(b) || b.at - a.at;
+    });
+  const SIDEBAR_FEED_LIMIT = 5;
+  const sidebarFeedVisible = (() => {
+    const top = sidebarActiveFeed.slice(0, SIDEBAR_FEED_LIMIT);
+    if (activeMessage && !top.some(m => m.id === activeMessage.id)) {
+      return [activeMessage, ...top.slice(0, SIDEBAR_FEED_LIMIT - 1)];
+    }
+    return top;
+  })();
+  const sidebarFeedOverflow = Math.max(0, sidebarActiveFeed.length - sidebarFeedVisible.length);
+
+  const visibleFeed = feedMessages.filter(m => (feedFilter === "unread" ? (!m.read || m.status === "waiting") : true));
   const selectedAgent = selectedTask?.spec.kind === "ai" ? personaAgent(selectedTask.spec.persona) : undefined;
   const failedRunCount = runs.filter(r => r.status === "failed" || r.status === "interrupted").length;
   const finishedRunCount = runs.filter(r => r.finished != null).length;
@@ -829,6 +922,12 @@ export function Automation({
   const expandedOutput = expandedDetail ? (expandedDetail.finished == null ? (streamText || expandedDetail.result) : expandedDetail.result) : "";
   const expandedTools = expandedDetail ? (expandedDetail.finished == null ? streamTools : (expandedDetail.tools ?? [])) : [];
   const expandedArtifacts = expandedDetail ? extractArtifactPaths(expandedOutput) : [];
+  const activeMsgDetail = activeMessage && expandedDetail?.id === activeMessage.run ? expandedDetail : undefined;
+  const activeMsgParentTask = activeMsgDetail ? tasks.find(t => t.id === activeMsgDetail.task) ?? null : null;
+  const activeMsgStatus = activeMsgDetail?.status || activeMessage?.status || undefined;
+  const activeMsgOutput = activeMessage ? (activeMsgDetail ? expandedOutput : activeMessage.text) : "";
+  const activeMsgTools = activeMsgDetail ? expandedTools : [];
+  const activeMsgArtifacts = activeMessage ? extractArtifactPaths(activeMsgOutput) : [];
   const runbookText = selectedTask
     ? (selectedTask.spec.kind === "cli" ? (queries[selectedTask.spec.content as keyof typeof queries] ?? selectedTask.spec.content) : selectedTask.spec.content)
     : "";
@@ -836,7 +935,7 @@ export function Automation({
 
   return <div className="mc-view">
     <div className={"mc-split" + (contextOpen ? "" : " sidebar-hidden")}>
-      {/* Column 2: Autopilots Context Sidebar */}
+      {/* Column 2: Autopilots Context Sidebar (Multica-style Active Inbox + Rules) */}
       {contextOpen && <div className="mc-list-pane">
         <div className="mc-pane-head">
           <h1>自动化</h1>
@@ -848,21 +947,111 @@ export function Automation({
           </div>
         </div>
         <div className="mc-list-scroll">
-          <div className="mc-list-group">动态</div>
-          <button
-            type="button"
-            className={"mc-nav-row" + (isFeedView ? " is-active" : "")}
-            onClick={() => { setSelectedTaskId("feed"); setError(""); }}>
-            <ActivityIcon />
-            <span className="mc-row-label">最新动态</span>
-            {feedBox.waiting > 0 ? (
-              <span className="mc-pill warn">{feedBox.waiting}</span>
-            ) : feedUnreadCount > 0 ? (
-              <span className="mc-pill info">{feedUnreadCount}</span>
-            ) : (
-              <span className="mc-row-count">{feedMessages.length || ""}</span>
-            )}
-          </button>
+          {/* Top Section: Active Feed (Multica Inbox style, capped at 5 rows) */}
+          <div className="auto-feed-sec-head">
+            <div className="auto-feed-sec-title">
+              <span>最新动态</span>
+              {feedBox.waiting > 0 ? (
+                <span className="mc-pill warn">{feedBox.waiting}</span>
+              ) : feedUnreadCount > 0 ? (
+                <span className="mc-pill info">{feedUnreadCount}</span>
+              ) : null}
+            </div>
+            <div className="auto-feed-sec-ops">
+              {feedUnreadCount > 0 && (
+                <button
+                  type="button"
+                  className="auto-mini-ic-btn"
+                  title="全部标为已读"
+                  aria-label="全部标为已读"
+                  disabled={busy}
+                  onClick={() => void feedAction("read")}>
+                  <CheckAllIcon />
+                </button>
+              )}
+              <button
+                type="button"
+                className={"auto-mini-ic-btn" + (isFeedArchiveView ? " is-active" : "")}
+                title="查看全部动态"
+                aria-label="查看全部动态"
+                onClick={() => {
+                  setSelection({ kind: "feed" });
+                  setFeedFilter("all");
+                  setError("");
+                }}>
+                <ArchiveListIcon />
+              </button>
+            </div>
+          </div>
+
+          {sidebarFeedVisible.length > 0 ? (
+            <div className="auto-sidebar-feed">
+              {sidebarFeedVisible.map(msg => {
+                const isSelected = activeMessageId === msg.id;
+                const dotCls = msg.status === "waiting"
+                  ? "waiting"
+                  : msg.status === "failed"
+                    ? "error"
+                    : msg.read
+                      ? ""
+                      : "unread";
+                return <div
+                  key={msg.id}
+                  className={"auto-sfeed-row" + (isSelected ? " is-active" : "") + (msg.read ? " is-read" : "")}
+                  onClick={() => openMessage(msg)}>
+                  <span className={"mc-dot " + dotCls} />
+                  <span className="auto-sfeed-title" title={msg.title}>{msg.title}</span>
+                  <span className="auto-sfeed-time">{formatShortRelative(msg.at)}</span>
+                  <span className="auto-sfeed-actions" onClick={e => e.stopPropagation()}>
+                    {!msg.read && (
+                      <button
+                        type="button"
+                        className="auto-mini-ic-btn"
+                        title="标为已读"
+                        aria-label="标为已读"
+                        disabled={busy}
+                        onClick={() => void feedAction("read", msg.id)}>
+                        <CheckIcon />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="auto-mini-ic-btn danger"
+                      title="删除动态"
+                      aria-label="删除动态"
+                      disabled={busy}
+                      onClick={() => setDeletingFeedMsg(msg)}>
+                      <TrashMiniIcon />
+                    </button>
+                  </span>
+                </div>;
+              })}
+              {sidebarFeedOverflow > 0 && (
+                <button
+                  type="button"
+                  className="auto-sfeed-more"
+                  onClick={() => {
+                    setSelection({ kind: "feed" });
+                    setFeedFilter("unread");
+                    setError("");
+                  }}>
+                  <span>还有 {sidebarFeedOverflow} 条未读 · 查看全部</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              className={"auto-sfeed-quiet" + (isFeedArchiveView ? " is-active" : "")}
+              onClick={() => {
+                setSelection({ kind: "feed" });
+                setFeedFilter("all");
+                setError("");
+              }}>
+              <span>暂无未读动态</span>
+              {feedMessages.length > 0 && <small>全部 {feedMessages.length}</small>}
+            </button>
+          )}
 
           <hr className="auto-nav-sep" />
           <div className="mc-list-group">规则</div>
@@ -880,7 +1069,7 @@ export function Automation({
             return <div
               key={t.id}
               className={"mc-row" + (selectedTaskId === t.id ? " is-active" : "")}
-              onClick={() => { setSelectedTaskId(t.id); setError(""); }}>
+              onClick={() => { setSelection({ kind: "task", id: t.id }); setError(""); }}>
               <div className="mc-row-top">
                 <div className="mc-row-title-wrap">
                   <span className={"mc-dot " + dotCls} />
@@ -912,17 +1101,131 @@ export function Automation({
 
       {/* Column 3: Main Canvas */}
       <div className="mc-canvas">
-        {isFeedView ? <>
+        {activeMessage ? <>
+          {/* View A: Full-Screen Dynamic Detail Reader (Multica style) */}
+          <div className="mc-topbar">
+            <div className="mc-topbar-left">
+              <span className={"mc-dot " + (
+                activeMsgStatus === "waiting" ? "waiting"
+                  : activeMsgStatus === "failed" ? "error"
+                    : activeMsgStatus === "success" ? "ready"
+                      : activeMessage.read ? "" : "unread"
+              )} />
+              <h2>{activeMessage.title}</h2>
+              {activeMsgStatus && <span className="mc-pill" data-state={activeMsgStatus}>{statuses[activeMsgStatus]}</span>}
+            </div>
+            <div className="mc-topbar-right">
+              {activeMsgParentTask && (
+                <button type="button" className="mc-btn-secondary" onClick={() => jumpToRun(activeMessage.run)}>
+                  查看规则
+                </button>
+              )}
+              {activeMessage.read ? (
+                <button type="button" className="mc-btn-ghost" disabled={busy}
+                  onClick={() => void feedAction("unread", activeMessage.id)}>标为未读</button>
+              ) : (
+                <button type="button" className="mc-btn-ghost" disabled={busy}
+                  onClick={() => void feedAction("read", activeMessage.id)}>标为已读</button>
+              )}
+              <button type="button" className="mc-btn-ghost danger" disabled={busy}
+                onClick={() => setDeletingFeedMsg(activeMessage)}>删除</button>
+            </div>
+          </div>
+
+          {error && !modalMode && <div className="mc-banner error" role="alert">{error}</div>}
+          {notice && <div className="mc-banner info" role="status">{notice}</div>}
+
+          <div className="mc-detail-pane">
+            <div className="mc-detail-inner auto-reader">
+              <div className="auto-reader-meta">
+                {activeMsgParentTask?.spec.kind === "ai" && (
+                  <span className="auto-executor-pill">
+                    <AgentGlyph
+                      id={personaAgent(activeMsgParentTask.spec.persona).id}
+                      avatar={personaAgent(activeMsgParentTask.spec.persona).avatar}
+                      size="sm"
+                    />
+                    <span>{personaName(activeMsgParentTask.spec.persona)}</span>
+                  </span>
+                )}
+                <span className="auto-reader-meta-chip">
+                  <ClockIcon />
+                  <span>{stamp(Math.floor(activeMessage.at / 1000))}</span>
+                </span>
+                {activeMsgDetail && (
+                  <span className={"auto-run-origin" + (activeMsgDetail.manual ? " is-manual" : "")}>
+                    {activeMsgDetail.manual ? "手动触发" : "定时计划"}
+                  </span>
+                )}
+                {activeMsgDetail && (
+                  <span className="auto-reader-dur">耗时 {durationText(activeMsgDetail.started, activeMsgDetail.finished)}</span>
+                )}
+              </div>
+
+              {activeMsgDetail?.approval && <div className="aApproval" role="alert">
+                <div className="aApprovalHead"><strong>工具权限请求</strong><span>单次确认</span></div>
+                <p className="aApprovalTitle">{activeMsgDetail.approval.title}</p>
+                <pre className="mc-pre">{JSON.stringify({ input: activeMsgDetail.approval.input, locations: activeMsgDetail.approval.locations }, null, 2)}</pre>
+                <div className="mc-detail-actions" style={{ justifyContent: "flex-end" }}>
+                  <button type="button" className="mc-btn-secondary" disabled={busy}
+                    onClick={() => void act("decide", activeMsgDetail.id, { id: activeMsgDetail.approval!.id, allow: false })}>拒绝</button>
+                  <button type="button" className="mc-btn-primary" disabled={busy}
+                    onClick={() => void act("decide", activeMsgDetail.id, { id: activeMsgDetail.approval!.id, allow: true })}>仅允许这次</button>
+                </div>
+              </div>}
+
+              {activeMsgTools.length > 0 && <div className="aSteps">
+                <div className="aStepsHead"><span>执行步骤</span><small>{activeMsgTools.length} 步</small></div>
+                <ol className="aStepList">
+                  {activeMsgTools.map((step, i) => <li key={`${i}-${step}`} className={activeMsgDetail?.finished == null && i === activeMsgTools.length - 1 ? "is-live" : undefined}>
+                    <span className="aStepIdx">{i + 1}</span>
+                    <span className="aStepText">{step}</span>
+                  </li>)}
+                </ol>
+              </div>}
+
+              {activeMsgArtifacts.length > 0 && <div className="aArtifacts">
+                <span className="aArtifactsLabel">检测到的产物文件</span>
+                <div className="aArtifactList">
+                  {activeMsgArtifacts.map(path => <button type="button" key={path} className="mc-btn-secondary" title={path}
+                    onClick={() => void openLocalArtifact(path).catch(e => setError(String(e)))}>
+                    <FileIcon /><span>{basename(path)}</span>
+                  </button>)}
+                </div>
+              </div>}
+
+              {activeMsgStatus === "failed" ? (
+                <div className="auto-reader-error">
+                  <div className="auto-reader-error-head">
+                    <AlertCircleIcon />
+                    <strong>执行异常详情</strong>
+                  </div>
+                  <p>{activeMsgOutput || "（无错误详情）"}</p>
+                  {activeMsgParentTask?.spec.kind === "cli" && activeMsgParentTask.spec.content !== "runtime" && (
+                    <button
+                      type="button"
+                      className="mc-btn-secondary"
+                      onClick={() => onNavigate(activeMsgParentTask.spec.content === "skills" ? "skills" : "about")}>
+                      查看当前状态
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <article className="auto-reader-article">
+                  <MarkdownView content={activeMsgOutput} />
+                </article>
+              )}
+            </div>
+          </div>
+        </> : isFeedArchiveView ? <>
+          {/* View B: Full Dynamic Archive List */}
           <div className="mc-topbar">
             <div className="mc-topbar-left">
               <ActivityIcon />
-              <h2>最新动态</h2>
+              <h2>全部动态</h2>
               <div className="mc-seg inline" role="tablist" aria-label="动态筛选">
                 <button type="button" role="tab" aria-selected={feedFilter === "unread"} onClick={() => setFeedFilter("unread")}>
                   未读{feedUnreadCount > 0 && <em>{feedUnreadCount}</em>}
-                </button>
-                <button type="button" role="tab" aria-selected={feedFilter === "pending"} onClick={() => setFeedFilter("pending")}>
-                  待处理{feedPendingCount > 0 && <em>{feedPendingCount}</em>}
                 </button>
                 <button type="button" role="tab" aria-selected={feedFilter === "all"} onClick={() => setFeedFilter("all")}>
                   全部{feedMessages.length > 0 && <em>{feedMessages.length}</em>}
@@ -932,7 +1235,7 @@ export function Automation({
             <div className="mc-topbar-right">
               {feedUnreadCount > 0 && <button type="button" className="mc-btn-secondary" disabled={busy}
                 onClick={() => void feedAction("read")}>全部已读</button>}
-              {feedFilter === "all" && feedReadCount > 0 && <button type="button" className="mc-btn-ghost danger" disabled={busy}
+              {feedReadCount > 0 && <button type="button" className="mc-btn-ghost danger" disabled={busy}
                 onClick={() => void feedAction("clear-read")}>清空已读</button>}
             </div>
           </div>
@@ -944,11 +1247,7 @@ export function Automation({
             <div className="mc-detail-inner">
               {!visibleFeed.length ? <div className="auto-history-empty auto-feed-empty">
                 <span>
-                  {feedFilter === "unread"
-                    ? "当前没有未读的自动化动态"
-                    : feedFilter === "pending"
-                      ? "当前没有待处理的审批或失败动态"
-                      : "暂无自动化动态记录"}
+                  {feedFilter === "unread" ? "当前没有未读的自动化动态" : "暂无自动化动态记录"}
                 </span>
                 {feedFilter !== "all" && feedMessages.length > 0 && (
                   <button type="button" className="mc-btn-secondary" onClick={() => setFeedFilter("all")}>
@@ -957,76 +1256,21 @@ export function Automation({
                 )}
               </div> : <div className="auto-run-list">
                 {visibleFeed.map(msg => {
-                  const isOpen = expandedMsgId === msg.id;
-                  const msgStatus = (isOpen && expandedDetail?.status) || msg.status || undefined;
-                  const waiting = msgStatus === "waiting";
-                  const failed = msgStatus === "failed";
+                  const waiting = msg.status === "waiting";
+                  const failed = msg.status === "failed";
                   const dotCls = waiting ? "waiting" : failed ? "error" : msg.read ? "" : "unread";
-                  const runDetail = isOpen && expandedDetail?.id === msg.run ? expandedDetail : undefined;
-                  const runOutput = isOpen ? (runDetail ? expandedOutput : msg.text) : "";
-                  const runTools = isOpen && runDetail ? expandedTools : [];
-                  const runArtifacts = isOpen ? extractArtifactPaths(runOutput) : [];
 
-                  return <div key={msg.id} className={"auto-run-item" + (isOpen ? " is-open" : "") + (waiting ? " is-live" : "")}>
+                  return <div key={msg.id} className={"auto-run-item" + (waiting ? " is-live" : "")}>
                     <button
                       type="button"
                       className="auto-run-row"
-                      aria-expanded={isOpen}
-                      onClick={() => toggleFeedMessage(msg)}>
-                      <ChevronIcon open={isOpen} />
+                      onClick={() => openMessage(msg)}>
                       <span className={"mc-dot " + dotCls} />
                       <span className={"auto-feed-title" + (msg.read ? " is-muted" : "")}>{msg.title}</span>
                       <span className="auto-run-preview">{msg.text.replace(/\s+/g, " ").trim()}</span>
                       <span className="auto-run-dur">{formatCompactTime(msg.at)}</span>
-                      {msgStatus && <span className="mc-pill" data-state={msgStatus}>{statuses[msgStatus]}</span>}
+                      {msg.status && <span className="mc-pill" data-state={msg.status}>{statuses[msg.status]}</span>}
                     </button>
-
-                    {isOpen && <div className="auto-run-expand">
-                      <div className="auto-run-expand-meta">
-                        <span>触发时间：{stamp(Math.floor(msg.at / 1000))}</span>
-                        {runDetail && <span>方式：{runDetail.manual ? "手动触发" : "定时计划"}</span>}
-                        {runDetail && <span>耗时：{durationText(runDetail.started, runDetail.finished)}</span>}
-                        <div className="auto-feed-ops">
-                          <button type="button" className="mc-btn-secondary" onClick={() => jumpToRun(msg.run)}>查看规则</button>
-                          {msg.read && <button type="button" className="mc-btn-ghost" disabled={busy}
-                            onClick={() => void feedAction("unread", msg.id)}>标为未读</button>}
-                          <button type="button" className="mc-btn-ghost danger" disabled={busy}
-                            onClick={() => setDeletingFeedMsg(msg)}>删除</button>
-                        </div>
-                      </div>
-
-                      {runTools.length > 0 && <div className="aSteps">
-                        <div className="aStepsHead"><span>执行步骤</span><small>{runTools.length} 步</small></div>
-                        <ol className="aStepList">
-                          {runTools.map((step, i) => <li key={`${i}-${step}`} className={runDetail?.finished == null && i === runTools.length - 1 ? "is-live" : undefined}>
-                            <span className="aStepIdx">{i + 1}</span>
-                            <span className="aStepText">{step}</span>
-                          </li>)}
-                        </ol>
-                      </div>}
-
-                      {runArtifacts.length > 0 && <div className="aArtifacts">
-                        <span className="aArtifactsLabel">检测到的产物文件</span>
-                        <div className="aArtifactList">
-                          {runArtifacts.map(path => <button type="button" key={path} className="mc-btn-secondary" title={path}
-                            onClick={() => void openLocalArtifact(path).catch(e => setError(String(e)))}>
-                            <FileIcon /><span>{basename(path)}</span>
-                          </button>)}
-                        </div>
-                      </div>}
-
-                      {runDetail?.approval ? <div className="aApproval" role="alert">
-                        <div className="aApprovalHead"><strong>工具权限请求</strong><span>单次确认</span></div>
-                        <p className="aApprovalTitle">{runDetail.approval.title}</p>
-                        <pre className="mc-pre">{JSON.stringify({ input: runDetail.approval.input, locations: runDetail.approval.locations }, null, 2)}</pre>
-                        <div className="mc-detail-actions" style={{ justifyContent: "flex-end" }}>
-                          <button type="button" className="mc-btn-secondary" disabled={busy}
-                            onClick={() => void act("decide", runDetail.id, { id: runDetail.approval!.id, allow: false })}>拒绝</button>
-                          <button type="button" className="mc-btn-primary" disabled={busy}
-                            onClick={() => void act("decide", runDetail.id, { id: runDetail.approval!.id, allow: true })}>仅允许这次</button>
-                        </div>
-                      </div> : <pre className="mc-pre sans auto-run-pre">{runOutput || "（无输出内容）"}</pre>}
-                    </div>}
                   </div>;
                 })}
               </div>}
@@ -1036,6 +1280,9 @@ export function Automation({
         {selectedTask && <div className="mc-topbar">
           <div className="mc-topbar-left">
             <h2>{selectedTask.spec.name}</h2>
+            <span className="mc-pill">
+              {selectedTask.spec.kind === "cli" ? "内置巡检" : selectedTask.spec.kind === "reminder" ? "提醒" : "AI 自动执行"}
+            </span>
           </div>
           <div className="mc-topbar-right">
             {(selectedTask.status === "running" || selectedTask.status === "waiting") && selectedTask.run ? (
@@ -1168,7 +1415,7 @@ export function Automation({
                       <ChevronIcon open={isOpen} />
                       <span className={"mc-dot " + dotCls} />
                       <span className="auto-run-time">{stamp(r.started)}</span>
-                      <span className="auto-run-origin">{r.manual ? "手动" : "定时"}</span>
+                      <span className={"auto-run-origin" + (r.manual ? " is-manual" : "")}>{r.manual ? "手动" : "定时"}</span>
                       <span className="auto-run-preview">{preview}</span>
                       {isLive && (r.toolCount ?? 0) > 0 && <span className="auto-run-steps-tag">{r.toolCount} 步</span>}
                       <span className="auto-run-dur">{durationText(r.started, r.finished)}</span>
@@ -1220,7 +1467,7 @@ export function Automation({
                             <button type="button" className="mc-btn-primary" disabled={busy}
                               onClick={() => void act("decide", runDetail.id, { id: runDetail.approval!.id, allow: true })}>仅允许这次</button>
                           </div>
-                        </div> : <pre className="mc-pre sans auto-run-pre">{runOutput || (runDetail.finished == null ? "正在执行中，输出会实时刷新…" : "（无输出内容）")}</pre>}
+                        </div> : <pre className={"mc-pre sans auto-run-pre" + (runDetail.status === "failed" ? " is-failed" : "")}>{runOutput || (runDetail.finished == null ? "正在执行中，输出会实时刷新…" : "（无输出内容）")}</pre>}
 
                         {selectedTask.spec.kind === "cli" && selectedTask.spec.content !== "runtime" && (
                           <button type="button" className="mc-btn-secondary" style={{ alignSelf: "flex-start" }}
