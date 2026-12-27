@@ -17,8 +17,8 @@
         "alwaysOnTop": true, "skipTaskbar": true, "resizable": false, "center": true
       },
       {
-        "label": "main", "title": "小跃", "width": 880, "height": 660,
-        "url": "index.html#chat", "create": false, "center": true, "minWidth": 520, "minHeight": 460
+        "label": "main", "title": "小跃", "width": 1040, "height": 700,
+        "url": "index.html#chat", "create": false, "center": true, "minWidth": 720, "minHeight": 500
       }
     ],
     "security": {

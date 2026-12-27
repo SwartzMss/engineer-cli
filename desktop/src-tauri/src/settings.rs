@@ -33,6 +33,10 @@ impl Preferences {
     pub fn current_icon(&self) -> Option<Image<'static>> {
         self.icon.lock().unwrap().clone()
     }
+    pub fn current_permission(&self) -> String {
+        let saved = self.values.lock().unwrap();
+        saved["permission"].as_str().unwrap_or("full").to_owned()
+    }
 }
 
 pub fn apply_window_identity(app: &AppHandle, window: &WebviewWindow) {
@@ -45,7 +49,7 @@ pub fn apply_window_identity(app: &AppHandle, window: &WebviewWindow) {
 }
 
 fn defaults() -> Value {
-    json!({"top":true,"compact":null,"character":"robot","size":"medium","agent":"TRAE CLI","sound":true})
+    json!({"top":true,"compact":null,"character":"robot","size":"medium","agent":"TRAE CLI","sound":true,"permission":"full"})
 }
 fn valid(key: &str, value: &Value) -> bool {
     match key {
@@ -55,6 +59,7 @@ fn valid(key: &str, value: &Value) -> bool {
             Some("robot" | "ninja" | "cat" | "shiba" | "ghost" | "dino")
         ),
         "size" => matches!(value.as_str(), Some("small" | "medium" | "large")),
+        "permission" => matches!(value.as_str(), Some("full" | "workspace" | "readonly")),
         "agent" => chat::agents().iter().any(|a| a["name"] == *value),
         _ => false,
     }
@@ -219,7 +224,11 @@ pub fn configure(
         inbox::sync_pet(&app, &inner.db);
     }
     if key == "agent" {
-        let _ = app.emit_to("chat", "default-agent", value);
+        let _ = app.emit_to("chat", "default-agent", value.clone());
+    }
+    if key == "permission" {
+        app.state::<chat::Chat>().clear_idle();
+        let _ = app.emit_to("main", "permission-changed", value);
     }
     Ok(())
 }
@@ -248,8 +257,13 @@ mod tests {
         assert_eq!(initial["top"], true);
         assert_eq!(initial["agent"], "TRAE CLI");
         assert_eq!(initial["sound"], true);
+        assert_eq!(initial["permission"], "full");
         assert!(valid("compact", &json!(true)));
         assert!(valid("sound", &json!(false)));
+        for mode in ["full", "workspace", "readonly"] {
+            assert!(valid("permission", &json!(mode)));
+        }
+        assert!(!valid("permission", &json!("yolo")));
         assert!(!valid("startupVisible", &json!(false)));
         assert!(!valid("pass", &json!(true)));
         assert!(!valid("agent", &json!("arbitrary.exe")));

@@ -1,8 +1,17 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import type { ActiveChatRun, AgentProfile } from "./agentsStore";
 
-export type WorkspaceView = "chat" | "workbench" | "inbox" | "automation" | "settings";
-export type Conversation = { id: number; title: string; agent: string; updated: number; pinned?: boolean };
+export type WorkspaceView = "chat" | "knowledge" | "agents" | "inbox" | "automation" | "settings";
+export type Conversation = {
+  id: number;
+  title: string;
+  agent: string;
+  updated: number;
+  pinned?: boolean;
+  persona?: string;
+  repo?: string;
+};
 type Turn = { id: number; question: string; answer: string; tools: string[] };
 type MenuState = { chat: Conversation; x: number; y: number };
 
@@ -27,40 +36,39 @@ function formatTime(seconds: number, earlier: boolean) {
     : { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-function SidebarIcon() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Zm6-2v18" />
+function InboxIcon() {
+  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 10.5h3.2l1.3 2h3l1.3-2H15M4 3.8h10l1.2 6.7v3.2a1.1 1.1 0 0 1-1.1 1.1H3.9a1.1 1.1 0 0 1-1.1-1.1v-3.2L4 3.8Z" />
   </svg>;
 }
-function ComposeIcon() {
-  return <svg className="nav-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M11.8 2.2a1.4 1.4 0 0 1 2 2L6.6 11.4 4 12l.6-2.6 7.2-7.2Z" />
-    <path d="M3 13.5h10" />
+function BookIcon() {
+  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4.2 3.2A1.2 1.2 0 0 1 5.4 2h7.8a1.2 1.2 0 0 1 1.2 1.2v11.6a1.2 1.2 0 0 1-1.2 1.2H5.4a1.2 1.2 0 0 1-1.2-1.2V3.2Z" />
+    <path d="M7 6h4.5M7 9h4.5M7 12h3" />
   </svg>;
 }
-function WorkbenchIcon() {
-  return <svg className="nav-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.1" />
-    <rect x="9" y="2.2" width="4.8" height="4.8" rx="1.1" />
-    <rect x="2.2" y="9" width="4.8" height="4.8" rx="1.1" />
-    <rect x="9" y="9" width="4.8" height="4.8" rx="1.1" />
+function TeamIcon() {
+  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="2.8" y="4.5" width="12.4" height="9.2" rx="2.2" />
+    <path d="M6.8 9h.01M11.2 9h.01M9 2.5v2" />
   </svg>;
 }
-function ClockIcon() {
-  return <svg className="nav-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="8" cy="8" r="5.5" />
-    <path d="M8 5v3.2l2.2 1.3" />
+function ChatIcon() {
+  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3.2 4.6A1.8 1.8 0 0 1 5 2.8h8a1.8 1.8 0 0 1 1.8 1.8v5.8A1.8 1.8 0 0 1 13 12.2H7.6L4 14.8v-2.6H5a1.8 1.8 0 0 1-1.8-1.8V4.6Z" />
   </svg>;
 }
-function BellIcon() {
-  return <svg className="nav-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 6.5a4 4 0 0 0-8 0c0 3-1.2 4-1.2 5h10.4c0-1-1.2-2-1.2-5ZM6.7 13.5a1.5 1.5 0 0 0 2.6 0" />
+function AutopilotIcon() {
+  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14.8 9a5.8 5.8 0 1 1-1.6-4" />
+    <path d="M14.8 3.2v2.8H12" />
+    <path d="M9.6 6.2 7.5 9.4h2.6L8.4 12.4" />
   </svg>;
 }
 function SettingsIcon() {
-  return <svg className="nav-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="8" cy="8" r="2.2" />
-    <path d="M8 2.2v1.3M8 12.5v1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M2.2 8h1.3M12.5 8h1.3M3.9 12.1l.9-.9M11.2 4.8l.9-.9" />
+  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="9" cy="9" r="2.4" />
+    <path d="M9 2.4v1.5M9 14.1v1.5M4.3 4.3l1.1 1.1M12.6 12.6l1.1 1.1M2.4 9h1.5M14.1 9h1.5M4.3 13.7l1.1-1.1M12.6 5.4l1.1-1.1" />
   </svg>;
 }
 function PinIcon() {
@@ -83,35 +91,92 @@ function TrashIcon() {
     <path d="M3 4.5h10M6 4.5V3.2c0-.4.3-.7.7-.7h2.6c.4 0 .7.3.7.7v1.3M4.5 4.5l.6 8.3c0 .4.4.7.8.7h4.2c.4 0 .8-.3.8-.7l.6-8.3" />
   </svg>;
 }
+export function PlusIcon() {
+  return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+    <path d="M8 3.2v9.6M3.2 8h9.6" />
+  </svg>;
+}
 
-export function ChatHistory({
-  overlay,
+/** Authentic 52px Multica Left Icon Rail */
+export function AppRail({
   view,
   unreadBadge,
   waitingBadge,
-  current,
-  refreshKey,
-  disabled,
-  collapse,
+  activeRunCount,
   navigate,
-  open,
-  createNew,
-  removed,
 }: {
-  overlay?: boolean;
   view: WorkspaceView;
   unreadBadge: number;
   waitingBadge: number;
-  current?: number;
-  refreshKey: number;
-  disabled?: boolean;
-  collapse: () => void;
+  activeRunCount: number;
   navigate: (page: string) => void;
+}) {
+  const inboxCount = waitingBadge > 0 ? waitingBadge : unreadBadge;
+  return <aside className="app-rail" aria-label="主导航栏">
+    <div className="rail-top">
+      <button type="button" className="rail-btn" aria-current={view === "inbox" ? "page" : undefined}
+        title="收件箱" aria-label="收件箱" onClick={() => navigate("inbox")}>
+        <InboxIcon />
+        {inboxCount > 0 && <span className={"rail-badge" + (waitingBadge > 0 ? " warn" : "")}>
+          {inboxCount > 99 ? "99+" : inboxCount}
+        </span>}
+      </button>
+
+      <button type="button" className="rail-btn" aria-current={view === "knowledge" ? "page" : undefined}
+        title="知识库" aria-label="知识库" onClick={() => navigate("knowledge")}>
+        <BookIcon />
+      </button>
+
+      <button type="button" className="rail-btn" aria-current={view === "agents" ? "page" : undefined}
+        title="团队" aria-label="团队" onClick={() => navigate("agents")}>
+        <TeamIcon />
+      </button>
+
+      <button type="button" className="rail-btn" aria-current={view === "chat" ? "page" : undefined}
+        title="聊天" aria-label="聊天" onClick={() => navigate("chat")}>
+        <ChatIcon />
+        {activeRunCount > 0 && <span className="rail-badge">{activeRunCount}</span>}
+      </button>
+
+      <button type="button" className="rail-btn" aria-current={view === "automation" ? "page" : undefined}
+        title="自动化" aria-label="自动化" onClick={() => navigate("automation")}>
+        <AutopilotIcon />
+      </button>
+    </div>
+
+    <div className="rail-bottom">
+      <button type="button" className="rail-btn" aria-current={view === "settings" ? "page" : undefined}
+        title="设置" aria-label="设置" onClick={() => navigate("settings")}>
+        <SettingsIcon />
+      </button>
+    </div>
+  </aside>;
+}
+
+/** Chat Context Sidebar (Column 2 inside Chat view) */
+export function ChatThreadList({
+  agents,
+  activeRuns,
+  current,
+  currentRunKey,
+  refreshKey,
+  open,
+  openRun,
+  createNew,
+  removed,
+}: {
+  agents: AgentProfile[];
+  activeRuns: ActiveChatRun[];
+  current?: number;
+  currentRunKey?: string;
+  refreshKey: number;
   open: (c: Conversation) => Promise<void>;
-  createNew: () => Promise<void>;
-  removed: () => Promise<void>;
+  openRun: (run: ActiveChatRun) => Promise<void>;
+  createNew: () => void;
+  removed: () => void;
 }) {
   const [items, setItems] = useState<Conversation[]>([]);
+  const [search, setSearch] = useState("");
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [renaming, setRenaming] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<Conversation | null>(null);
@@ -155,8 +220,6 @@ export function ChatHistory({
     return () => window.removeEventListener("keydown", onKey);
   }, [deleting, busy]);
 
-  const locked = busy || !!disabled;
-
   async function perform(fn: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -168,10 +231,15 @@ export function ChatHistory({
     setItems(await history<Conversation[]>("list"));
   }
 
+  function agentName(personaId?: string) {
+    if (!personaId || personaId === "general") return "";
+    return agents.find(a => a.id === personaId)?.name ?? "";
+  }
+
   function openMenu(e: MouseEvent, chat: Conversation) {
     e.preventDefault();
     e.stopPropagation();
-    if (locked) return;
+    if (busy) return;
     const menuWidth = 148;
     const menuHeight = 132;
     const x = Math.max(8, Math.min(e.clientX, window.innerWidth - menuWidth - 8));
@@ -210,14 +278,21 @@ export function ChatHistory({
     const target = deleting;
     await perform(async () => {
       await history("delete", target.id);
-      if (current && target.id === current) await removed();
+      if (current && target.id === current) removed();
       setDeleting(null);
       await reloadList();
     });
   }
 
-  const pinnedItems = items.filter(c => c.pinned);
-  const regularItems = items.filter(c => !c.pinned);
+  const q = search.trim().toLowerCase();
+  const runningConvIds = new Set(activeRuns.map(r => r.conversation).filter((id): id is number => id != null));
+  const filteredRuns = activeRuns.filter(r => !q || (r.title || r.question).toLowerCase().includes(q));
+  const filteredItems = items
+    .filter(c => !runningConvIds.has(c.id))
+    .filter(c => !q || c.title.toLowerCase().includes(q) || agentName(c.persona).toLowerCase().includes(q));
+
+  const pinnedItems = filteredItems.filter(c => c.pinned);
+  const regularItems = filteredItems.filter(c => !c.pinned);
   const sections = [
     ...(pinnedItems.length > 0 ? [{ label: "已置顶", entries: pinnedItems, earlier: false }] : []),
     ...(["今天", "昨天", "更早"] as const)
@@ -229,51 +304,46 @@ export function ChatHistory({
       .filter(s => s.entries.length > 0),
   ];
 
-  return <aside className={"chat-sidebar" + (overlay ? " is-overlay" : "")} aria-label="主导航">
-    <div className="drawer">
-      <div className="sidebarTop">
-        <button type="button" className="navPrimary" disabled={locked}
-          onClick={() => void perform(createNew)}>
-          <ComposeIcon />
-          <span>新建对话</span>
-        </button>
-        <button type="button" className="icon-btn collapse-btn" disabled={busy} aria-label="隐藏侧边栏" title="隐藏侧边栏" onClick={collapse}>
-          <SidebarIcon />
+  return <div className="mc-list-pane">
+    <div className="mc-pane-head">
+      <h1>聊天</h1>
+      <div className="mc-pane-head-actions">
+        <button type="button" className="mc-icon-btn" title="新建对话" aria-label="新建对话" onClick={createNew}>
+          <PlusIcon />
         </button>
       </div>
+    </div>
+    <div className="mc-list-tools">
+      <input className="mc-search" type="search" placeholder="搜索会话…" value={search} onChange={e => setSearch(e.target.value)} />
+    </div>
+    {error && <p className="historyError" style={{ margin: "0 10px 6px" }} role="alert">{error}</p>}
+    <div className="mc-list-scroll" onScroll={() => menu && setMenu(null)}>
+      {filteredRuns.length > 0 && <>
+        <div className="mc-list-group">进行中 · {filteredRuns.length}</div>
+        {filteredRuns.map(run => {
+          const roleLabel = agents.find(a => a.id === run.persona)?.name ?? "通用助手";
+          const isCurrent = (currentRunKey && currentRunKey === run.runKey) || (run.conversation != null && current === run.conversation);
+          return <button type="button" key={run.runKey} className={"mc-row" + (isCurrent ? " is-active" : "")}
+            onClick={() => void perform(() => openRun(run))}>
+            <div className="mc-row-top">
+              <div className="mc-row-title-wrap">
+                <span className={"mc-dot " + (run.approval ? "waiting" : "running")} />
+                <span className="mc-row-title">{run.title || run.question}</span>
+              </div>
+            </div>
+            <span className="mc-row-sub">{roleLabel}{run.approval ? " · 待确认" : " · 运行中"}</span>
+          </button>;
+        })}
+      </>}
 
-      <nav className="sidebarNav" aria-label="工作台导航">
-        <button type="button" className="navItem" aria-current={view === "workbench" ? "page" : undefined}
-          onClick={() => navigate("workbench")}>
-          <WorkbenchIcon />
-          <span>能力中心</span>
-        </button>
-        <button type="button" className="navItem" aria-current={view === "automation" ? "page" : undefined}
-          onClick={() => navigate("automation")}>
-          <ClockIcon />
-          <span>任务中心</span>
-        </button>
-        <button type="button" className="navItem" aria-current={view === "inbox" ? "page" : undefined}
-          onClick={() => navigate("inbox")}>
-          <BellIcon />
-          <span>消息中心</span>
-          {(waitingBadge > 0 || unreadBadge > 0) && <em className={"navCount" + (waitingBadge > 0 ? " urgent" : "")}>
-            {waitingBadge > 0 ? `${waitingBadge} 待批` : unreadBadge > 99 ? "99+" : unreadBadge}
-          </em>}
-        </button>
-      </nav>
-
-      {error && <p className="historyError" role="alert">{error}</p>}
-
-      <div className="past" onScroll={() => menu && setMenu(null)}>
-        {!items.length && !error && <p className="pastEmpty">暂无聊天记录</p>}
-        {sections.map(section => <div key={section.label} className="pastGroup">
-          <h2>{section.label}</h2>
-          {section.entries.map(c => <div
-            className={"saved" + (menu?.chat.id === c.id ? " menu-open" : "")}
+      {sections.map(section => <div key={section.label} className="thread-sec">
+        <div className="mc-list-group">{section.label}</div>
+        {section.entries.map(c => {
+          const roleLabel = agentName(c.persona);
+          return <div
             key={c.id}
+            className={"thread-item" + (c.id === current ? " is-active" : "") + (menu?.chat.id === c.id ? " menu-open" : "")}
             data-context-menu="chat"
-            aria-current={view === "chat" && c.id === current ? "true" : undefined}
             onContextMenu={e => openMenu(e, c)}>
             {renaming === c.id ? <form className="inline-rename" onSubmit={e => { e.preventDefault(); void commitRename(c); }}>
               <input
@@ -285,23 +355,22 @@ export function ChatHistory({
                 onBlur={() => void commitRename(c)}
                 onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); setRenaming(null); } }}
               />
-            </form> : <button type="button" className="openChat" disabled={locked}
-              title={`${c.title} · 右键可置顶、重命名或删除`}
+            </form> : <button type="button" className={"mc-row" + (c.id === current ? " is-active" : "")} disabled={busy}
+              title={`${c.title}${roleLabel ? ` · ${roleLabel}` : ""} · 右键可置顶、重命名或删除`}
               onClick={() => void perform(() => open(c))}>
-              <span className="subject">{c.title}</span>
-              <time>{formatTime(c.updated, section.earlier || group(c.updated) === "更早")}</time>
+              <div className="mc-row-top">
+                <span className="mc-row-title">{c.title}</span>
+                <span className="mc-row-meta">{formatTime(c.updated, section.earlier || group(c.updated) === "更早")}</span>
+              </div>
+              {roleLabel && <span className="mc-row-sub">{roleLabel}</span>}
             </button>}
-          </div>)}
-        </div>)}
-      </div>
+          </div>;
+        })}
+      </div>)}
 
-      <div className="sidebarBottom">
-        <button type="button" className="navItem" aria-current={view === "settings" ? "page" : undefined}
-          onClick={() => navigate("settings")}>
-          <SettingsIcon />
-          <span>设置</span>
-        </button>
-      </div>
+      {!filteredRuns.length && !sections.length && !error && <div className="mc-empty">
+        <p>{q ? "未找到匹配的会话" : "暂无历史会话"}</p>
+      </div>}
     </div>
 
     {deleting && <div className="confirm-backdrop" onClick={() => !busy && setDeleting(null)}>
@@ -337,5 +406,5 @@ export function ChatHistory({
         <span>删除</span>
       </button>
     </div>}
-  </aside>;
+  </div>;
 }

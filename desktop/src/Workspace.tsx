@@ -2,54 +2,59 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCharacter } from "./characters";
-import { ChatHistory, type Conversation, type WorkspaceView } from "./ChatHistory";
+import { AppRail, type WorkspaceView } from "./ChatHistory";
 import { Chat, type ChatHandle } from "./Chat";
 import { Inbox } from "./Inbox";
 import { Automation } from "./Automation";
 import { Settings, isSettingsTab, type SettingsTab } from "./Settings";
-import { Workbench, isWorkbenchTab, type WorkbenchTab } from "./Workbench";
+import { Agents, type TeamSection } from "./Agents";
+import { Knowledge } from "./Knowledge";
+import {
+  listAgents,
+  listKnowledgeDocs,
+  type ActiveChatRun,
+  type AgentProfile,
+  type KnowledgeDoc,
+} from "./agentsStore";
+import "./multica.css";
 import "./chat.css";
 import "./settings.css";
 import "./automation.css";
-import "./workbench.css";
+import "./agents.css";
 
 type Alerts = { quiet: boolean; unread: number; waiting: number; failed: boolean };
-const emptyAlerts: Alerts = { quiet: false, unread: 0, waiting: 0, failed: false };
-const SIDEBAR_KEY = "workspace.sidebar.open.v1";
+type ChatStreamEvent = {
+  runKey: string;
+  conversation?: number | null;
+  persona?: string;
+  tool?: string;
+  text?: string;
+  approval?: { id: number; title: string; input?: unknown; locations?: unknown } | null;
+};
 
-function loadSidebarOpen() {
-  try {
-    return localStorage.getItem(SIDEBAR_KEY) !== "false";
-  } catch {
-    return true;
-  }
-}
+const emptyAlerts: Alerts = { quiet: false, unread: 0, waiting: 0, failed: false };
 
 function parseRoute(raw: string): {
   view: WorkspaceView;
   settingsTab?: SettingsTab;
-  workbenchTab?: WorkbenchTab;
+  teamSection?: TeamSection;
   automationTarget?: string;
 } {
   if (!raw || raw === "chat") return { view: "chat" };
-  if (raw === "workbench") return { view: "workbench", workbenchTab: "tasks" };
-  if (isWorkbenchTab(raw)) return { view: "workbench", workbenchTab: raw };
+  if (raw === "agents" || raw === "workbench") return { view: "agents", teamSection: "all" };
+  if (raw === "skills") return { view: "agents", teamSection: "skills" };
+  if (raw === "preferences" || raw === "memory") return { view: "agents", teamSection: "memory" };
+  if (raw === "runtime") return { view: "agents", teamSection: "runtime" };
+  if (raw === "knowledge" || raw === "docs") return { view: "knowledge" };
   if (raw === "inbox") return { view: "inbox" };
   if (raw === "automation" || /^run-\d+$/.test(raw)) {
     return { view: "automation", automationTarget: raw };
   }
-  if (raw === "settings") return { view: "settings" };
+  if (raw === "settings" || raw === "capabilities") {
+    return { view: "settings", settingsTab: raw === "capabilities" ? "about" : "general" };
+  }
   if (isSettingsTab(raw)) return { view: "settings", settingsTab: raw };
   return { view: "chat" };
-}
-
-function ExpandSidebarButton({ onClick }: { onClick: () => void }) {
-  return <button type="button" className="icon-btn expand-sidebar-btn"
-    aria-label="展开侧边栏" title="展开侧边栏" onClick={onClick}>
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Zm6-2v18" />
-    </svg>
-  </button>;
 }
 
 export function Workspace() {
@@ -57,32 +62,40 @@ export function Workspace() {
   const character = useCharacter();
   const [view, setView] = useState<WorkspaceView>(initial.view);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(initial.settingsTab ?? "general");
-  const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>(initial.workbenchTab ?? "tasks");
+  const [teamSection, setTeamSection] = useState<TeamSection>(initial.teamSection ?? "all");
   const [automationTarget, setAutomationTarget] = useState(() => ({ name: initial.automationTarget ?? "automation" }));
-  const [compact, setCompact] = useState(() => window.innerWidth < 600);
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 600 && loadSidebarOpen());
   const [alerts, setAlerts] = useState<Alerts>(emptyAlerts);
-  const [conversation, setConversation] = useState<number>();
-  const [chatBusy, setChatBusy] = useState(false);
+  const [agents, setAgents] = useState<AgentProfile[]>([]);
+  const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
+  const [activeRuns, setActiveRuns] = useState<ActiveChatRun[]>([]);
   const [historyVersion, setHistoryVersion] = useState(0);
   const chatRef = useRef<ChatHandle>(null);
+
+  const reloadAgents = useCallback(async () => {
+    try { setAgents(await listAgents()); } catch {}
+  }, []);
+
+  const reloadDocs = useCallback(async () => {
+    try { setDocs(await listKnowledgeDocs()); } catch {}
+  }, []);
+
+  const reloadActiveRuns = useCallback(async () => {
+    try { setActiveRuns(await invoke<ActiveChatRun[]>("active_chats")); } catch {}
+  }, []);
 
   const navigate = useCallback((page: string) => {
     const parsed = parseRoute(page);
     if (parsed.settingsTab) setSettingsTab(parsed.settingsTab);
-    if (parsed.workbenchTab) setWorkbenchTab(parsed.workbenchTab);
+    if (parsed.teamSection) setTeamSection(parsed.teamSection);
     if (parsed.automationTarget) setAutomationTarget({ name: parsed.automationTarget });
     setView(parsed.view);
-    if (compact) setSidebarOpen(false);
-  }, [compact]);
+  }, []);
 
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 599px)");
-    const sync = () => setCompact(media.matches);
-    sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, []);
+    void reloadAgents();
+    void reloadDocs();
+    void reloadActiveRuns();
+  }, [reloadAgents, reloadDocs, reloadActiveRuns]);
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -92,108 +105,102 @@ export function Workspace() {
     const alertListener = win.listen<Alerts>("pet-alerts", ({ payload }) => {
       if (payload) setAlerts(payload);
     });
+    const chatsChanged = win.listen("chats-changed", () => {
+      void reloadActiveRuns();
+      setHistoryVersion(v => v + 1);
+    });
+    const chatStream = win.listen<ChatStreamEvent>("chat-stream", ({ payload }) => {
+      if (!payload) return;
+      setActiveRuns(old => old.map(run => {
+        if (run.runKey !== payload.runKey) return run;
+        return {
+          ...run,
+          tools: payload.tool ? [...run.tools, payload.tool] : run.tools,
+          partial: payload.text ? run.partial + payload.text : run.partial,
+          approval: payload.approval !== undefined ? payload.approval : run.approval,
+        };
+      }));
+    });
     void invoke<Alerts>("inbox_state")
       .then(s => setAlerts({ quiet: !!s.quiet, unread: s.unread ?? 0, waiting: s.waiting ?? 0, failed: !!s.failed }))
       .catch(() => {});
     return () => {
       void navListener.then(stop => stop());
       void alertListener.then(stop => stop());
+      void chatsChanged.then(stop => stop());
+      void chatStream.then(stop => stop());
     };
-  }, [navigate]);
+  }, [navigate, reloadActiveRuns]);
 
-  function toggleSidebar() {
-    setSidebarOpen(open => {
-      const next = !open;
-      try { localStorage.setItem(SIDEBAR_KEY, String(next)); } catch {}
-      return next;
-    });
-  }
-
-  async function openConversation(c: Conversation) {
+  function startWithAgent(agent: AgentProfile) {
     setView("chat");
-    if (compact) setSidebarOpen(false);
-    await chatRef.current?.openConversation(c);
+    chatRef.current?.startWithAgent(agent);
   }
 
-  async function newConversation() {
+  function chatWithDoc(doc: KnowledgeDoc) {
     setView("chat");
-    if (compact) setSidebarOpen(false);
-    await chatRef.current?.reset();
-  }
-
-  async function removedConversation() {
-    await chatRef.current?.reset();
-  }
-
-  function sendToChat(prompt: string) {
-    setView("chat");
-    if (compact) setSidebarOpen(false);
-    chatRef.current?.prefill(prompt);
+    chatRef.current?.prefill(`请参考以下知识文档「${doc.title}」回答或协助处理我的需求：\n\n${doc.content}\n\n我的需求：`);
   }
 
   const unreadBadge = alerts.quiet ? 0 : alerts.unread;
-  const sidebarToggle = !sidebarOpen ? <ExpandSidebarButton onClick={toggleSidebar} /> : null;
 
-  return <div className={"chat-layout workspace" + (sidebarOpen && !compact ? " has-sidebar" : "")}>
-    {sidebarOpen && <>
-      {compact && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
-      <ChatHistory
-        overlay={compact}
-        view={view}
-        unreadBadge={unreadBadge}
-        waitingBadge={alerts.quiet ? 0 : alerts.waiting}
-        current={conversation}
-        refreshKey={historyVersion}
-        disabled={chatBusy}
-        collapse={toggleSidebar}
-        navigate={navigate}
-        open={openConversation}
-        createNew={newConversation}
-        removed={removedConversation}
-      />
-    </>}
+  return <div className="chat-layout workspace">
+    <AppRail
+      view={view}
+      unreadBadge={unreadBadge}
+      waitingBadge={alerts.quiet ? 0 : alerts.waiting}
+      activeRunCount={activeRuns.length}
+      navigate={navigate}
+    />
 
     <div className="workspace-stage">
-      {/* Keep Chat mounted so active generations survive switching to Inbox / Automation / Settings */}
+      {/* Keep Chat mounted so background runs & switching stay instant */}
       <div className="stage-pane stage-chat" hidden={view !== "chat"}>
         <Chat
           ref={chatRef}
           character={character}
-          sidebarOpen={sidebarOpen && !compact}
-          alerts={alerts}
-          onToggleSidebar={toggleSidebar}
+          agents={agents}
+          activeRuns={activeRuns}
+          refreshKey={historyVersion}
+          contextOpen={true}
           onNavigate={navigate}
-          onConversationChange={setConversation}
-          onBusyChange={setChatBusy}
           onHistorySaved={() => setHistoryVersion(v => v + 1)}
         />
       </div>
 
-      {view === "workbench" && <div className="stage-pane stage-scroll">
-        <div className="stage-container">
-          <Workbench
-            tab={workbenchTab}
-            onTabChange={setWorkbenchTab}
-            sidebarToggle={sidebarToggle}
-            onNavigate={navigate}
-            onSendToChat={sendToChat}
-          />
-        </div>
+      {view === "knowledge" && <div className="stage-pane">
+        <Knowledge
+          docs={docs}
+          contextOpen={true}
+          onDocsChanged={reloadDocs}
+          onChatWithDoc={chatWithDoc}
+        />
       </div>}
 
-      {view === "inbox" && <div className="stage-pane stage-scroll">
-        <Inbox character={character} sidebarToggle={sidebarToggle} onNavigate={navigate} />
+      {view === "agents" && <div className="stage-pane">
+        <Agents
+          section={teamSection}
+          onSectionChange={setTeamSection}
+          agents={agents}
+          docs={docs}
+          activeRuns={activeRuns}
+          contextOpen={true}
+          onAgentsChanged={reloadAgents}
+          onStartChat={startWithAgent}
+        />
       </div>}
 
-      {view === "automation" && <div className="stage-pane stage-scroll">
-        <div className="stage-container">
-          <Automation target={automationTarget} sidebarToggle={sidebarToggle} onNavigate={navigate} />
-        </div>
+      {view === "inbox" && <div className="stage-pane">
+        <Inbox character={character} contextOpen={true} onNavigate={navigate} />
+      </div>}
+
+      {view === "automation" && <div className="stage-pane">
+        <Automation target={automationTarget} agents={agents} contextOpen={true} onNavigate={navigate} />
       </div>}
 
       {view === "settings" && <div className="stage-pane stage-scroll">
         <div className="stage-container">
-          <Settings tab={settingsTab} onTabChange={setSettingsTab} sidebarToggle={sidebarToggle} />
+          <Settings tab={settingsTab} onTabChange={setSettingsTab} />
         </div>
       </div>}
     </div>

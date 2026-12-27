@@ -723,6 +723,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tokio",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

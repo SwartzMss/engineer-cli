@@ -8,19 +8,32 @@ pub(crate) fn init(db: &Connection) -> rusqlite::Result<()> {
         "
       CREATE TABLE IF NOT EXISTS chats(
         id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, session TEXT NOT NULL,
-        title TEXT NOT NULL, updated INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0);
+        title TEXT NOT NULL, updated INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
+        persona TEXT NOT NULL DEFAULT 'general', repo TEXT NOT NULL DEFAULT '');
       CREATE TABLE IF NOT EXISTS chat_turns(
         id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
         question TEXT NOT NULL, answer TEXT NOT NULL, tools TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS chat_recent ON chat_turns(chat,id DESC);",
     )?;
     let mut stmt = db.prepare("PRAGMA table_info(chats)")?;
-    let has_pinned = stmt
+    let cols: Vec<String> = stmt
         .query_map([], |r| r.get::<_, String>(1))?
-        .any(|col| col.as_deref() == Ok("pinned"));
-    if !has_pinned {
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if !cols.iter().any(|c| c == "pinned") {
         db.execute(
             "ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !cols.iter().any(|c| c == "persona") {
+        db.execute(
+            "ALTER TABLE chats ADD COLUMN persona TEXT NOT NULL DEFAULT 'general'",
+            [],
+        )?;
+    }
+    if !cols.iter().any(|c| c == "repo") {
+        db.execute(
+            "ALTER TABLE chats ADD COLUMN repo TEXT NOT NULL DEFAULT ''",
             [],
         )?;
     }
@@ -41,6 +54,8 @@ pub(super) fn append(
     id: Option<i64>,
     agent: &str,
     sid: &str,
+    persona: &str,
+    repo: &str,
     question: &str,
     answer: &str,
     tools: &[String],
@@ -64,8 +79,8 @@ pub(super) fn append(
             .take(32)
             .collect();
         tx.execute(
-            "INSERT INTO chats(agent,session,title,updated) VALUES(?,?,?,unixepoch())",
-            params![agent, sid, title],
+            "INSERT INTO chats(agent,session,title,updated,persona,repo) VALUES(?,?,?,unixepoch(),?,?)",
+            params![agent, sid, title, persona, repo],
         )?;
         tx.last_insert_rowid()
     };
@@ -81,7 +96,7 @@ fn action(db: &Connection, op: &str, id: i64, title: &str, before: i64) -> rusql
     match op {
         "list" => {
             let mut stmt = db.prepare(
-                "SELECT id,title,agent,updated,pinned FROM chats ORDER BY pinned DESC,updated DESC,id DESC",
+                "SELECT id,title,agent,updated,pinned,persona,repo FROM chats ORDER BY pinned DESC,updated DESC,id DESC",
             )?;
             let list = stmt
                 .query_map([], |r| {
@@ -90,7 +105,9 @@ fn action(db: &Connection, op: &str, id: i64, title: &str, before: i64) -> rusql
                         "title":r.get::<_,String>(1)?,
                         "agent":r.get::<_,String>(2)?,
                         "updated":r.get::<_,i64>(3)?,
-                        "pinned":r.get::<_,bool>(4)?
+                        "pinned":r.get::<_,bool>(4)?,
+                        "persona":r.get::<_,String>(5)?,
+                        "repo":r.get::<_,String>(6)?
                     }))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -158,18 +175,53 @@ mod tests {
             None,
             "A",
             "private-id",
+            "code-reviewer",
+            "D:\\repo",
             "hello",
             "hi",
             &["tool".into()],
         )
         .unwrap();
         for _ in 0..20 {
-            append(&mut db, Some(id), "A", "private-id", "q", "a", &[]).unwrap();
+            append(
+                &mut db,
+                Some(id),
+                "A",
+                "private-id",
+                "code-reviewer",
+                "D:\\repo",
+                "q",
+                "a",
+                &[],
+            )
+            .unwrap();
         }
-        let other = append(&mut db, None, "B", "sid", "other", "answer", &[]).unwrap();
+        let other = append(
+            &mut db,
+            None,
+            "B",
+            "sid",
+            "general",
+            "",
+            "other",
+            "answer",
+            &[],
+        )
+        .unwrap();
         init(&db).unwrap();
         assert!(session(&db, id, "B").is_err());
-        assert!(append(&mut db, Some(id), "A", "wrong", "q", "a", &[]).is_err());
+        assert!(append(
+            &mut db,
+            Some(id),
+            "A",
+            "wrong",
+            "code-reviewer",
+            "",
+            "q",
+            "a",
+            &[]
+        )
+        .is_err());
         let run = |op, id, title, before| action(&db, op, id, title, before).unwrap();
         let page = run("read", id, "", 0);
         assert_eq!(page.as_array().unwrap().len(), 20);
@@ -214,6 +266,8 @@ mod tests {
         let list = action(&db, "list", 0, "", 0).unwrap();
         assert_eq!(list[0]["title"], "旧对话");
         assert_eq!(list[0]["pinned"], false);
+        assert_eq!(list[0]["persona"], "general");
+        assert_eq!(list[0]["repo"], "");
         action(&db, "pin", 1, "", 0).unwrap();
         assert_eq!(action(&db, "list", 0, "", 0).unwrap()[0]["pinned"], true);
     }

@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type CharacterId } from "./characters";
 import { basename, extractArtifactPaths, openLocalArtifact } from "./artifacts";
 
 type Status = "running" | "waiting" | "success" | "failed" | "stopped" | "interrupted" | "skipped";
-type Filter = "all" | "unread" | "pending";
+type Filter = "unread" | "pending" | "all";
 type Message = {
   id: number;
   run: number;
@@ -30,8 +30,10 @@ type RunDetail = {
   kind?: "reminder" | "ai" | "cli";
   content?: string;
   schedule?: string;
+  tools?: string[];
   approval?: Approval | null;
 };
+type RunStreamEvent = { run: number; tool?: string; text?: string };
 
 const statuses: Record<Status, string> = {
   running: "执行中",
@@ -57,6 +59,16 @@ function formatExactTime(ms: number) {
   });
 }
 
+function formatDuration(seconds: number) {
+  const sec = Math.max(0, Math.round(seconds));
+  if (sec < 60) return `${sec} 秒`;
+  const hours = Math.floor(sec / 3600);
+  const min = Math.floor((sec % 3600) / 60);
+  const rem = sec % 60;
+  if (hours > 0) return min > 0 ? `${hours} 小时 ${min} 分钟` : `${hours} 小时`;
+  return rem > 0 ? `${min} 分 ${rem} 秒` : `${min} 分钟`;
+}
+
 function formatCompactTime(ms: number) {
   const diff = Date.now() - ms;
   if (diff >= 0 && diff < 60_000) return "刚刚";
@@ -73,57 +85,20 @@ function formatCompactTime(ms: number) {
   return date.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
 }
 
-function GearIcon() {
-  return <svg className="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="8" cy="8" r="2.2" />
-    <path d="M8 2.2v1.3M8 12.5v1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M2.2 8h1.3M12.5 8h1.3M3.9 12.1l.9-.9M11.2 4.8l.9-.9" />
-  </svg>;
-}
-function DoubleCheckIcon() {
-  return <svg className="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M2.5 8.5L5.5 11.5L11 5" />
-    <path d="M7.5 11.5L13.5 5" />
-  </svg>;
-}
-function CheckIcon() {
-  return <svg className="ic-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3.5 8.5L6.5 11.5L12.5 4.5" />
-  </svg>;
-}
-function TrashIcon() {
-  return <svg className="ic-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 4.5h10M6 4.5V3.2c0-.4.3-.7.7-.7h2.6c.4 0 .7.3.7.7v1.3M4.5 4.5l.6 8.3c0 .4.4.7.8.7h4.2c.4 0 .8-.3.8-.7l.6-8.3" />
-  </svg>;
-}
-function BackIcon() {
-  return <svg className="ic-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M10 3.5L5.5 8L10 12.5" />
-  </svg>;
-}
-function UnreadRingIcon() {
-  return <svg className="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="8" cy="8" r="3.5" />
-  </svg>;
-}
-function SlidersIcon() {
-  return <svg className="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 4.5h10M3 8h6M3 11.5h10" />
-    <circle cx="11.5" cy="8" r="1.5" />
-  </svg>;
-}
-
 export function Inbox({
-  sidebarToggle,
+  contextOpen,
   onNavigate,
 }: {
   character: CharacterId;
-  sidebarToggle?: ReactNode;
+  contextOpen: boolean;
   onNavigate: (page: string) => void;
 }) {
   const [box, setBox] = useState<Snapshot>();
   const [filter, setFilter] = useState<Filter>("unread");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [streamTools, setStreamTools] = useState<string[]>([]);
+  const [streamText, setStreamText] = useState("");
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailFallback, setDetailFallback] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -145,14 +120,26 @@ export function Inbox({
     return () => { void changed.then(stop => stop()); };
   }, []);
 
-  const selected = box?.messages.find(msg => msg.id === selectedId) ?? null;
+  const allMessages = box?.messages ?? [];
+  const unreadCount = allMessages.filter(msg => !msg.read).length;
+  const readCount = allMessages.length - unreadCount;
+  const pendingCount = allMessages.filter(isPending).length;
+  const visible = allMessages.filter(msg => {
+    if (filter === "unread") return !msg.read;
+    if (filter === "pending") return isPending(msg);
+    return true;
+  });
+
+  const selected = allMessages.find(msg => msg.id === selectedId) ?? null;
 
   useEffect(() => {
-    if (selectedId !== null && box && !selected) {
-      setSelectedId(null);
+    if (selectedId === null && visible.length > 0) {
+      setSelectedId(visible[0].id);
+    } else if (selectedId !== null && box && !selected) {
+      setSelectedId(visible[0]?.id ?? null);
       setDetail(null);
     }
-  }, [box, selected, selectedId]);
+  }, [box, selected, selectedId, visible]);
 
   useEffect(() => {
     if (!selected) {
@@ -165,11 +152,17 @@ export function Inbox({
     setDetailFallback(false);
     void invoke<RunDetail>("automation_action", { action: "detail", id: selected.run })
       .then(data => {
-        if (live) setDetail(data);
+        if (live) {
+          setDetail(data);
+          setStreamTools(data.tools ?? []);
+          setStreamText(data.result ?? "");
+        }
       })
       .catch(() => {
         if (live) {
           setDetail(null);
+          setStreamTools([]);
+          setStreamText("");
           setDetailFallback(true);
         }
       })
@@ -179,28 +172,31 @@ export function Inbox({
     return () => { live = false; };
   }, [selected?.id, selected?.run, revision]);
 
+  useEffect(() => {
+    if (!selected) return;
+    const runId = selected.run;
+    const listener = getCurrentWindow().listen<RunStreamEvent>("run-stream", ({ payload }) => {
+      if (!payload || payload.run !== runId) return;
+      if (payload.tool) setStreamTools(old => [...old, payload.tool!]);
+      if (payload.text) setStreamText(old => old + payload.text!);
+    });
+    return () => { void listener.then(stop => stop()); };
+  }, [selected?.run]);
+
   async function act(action: "read" | "unread" | "delete" | "clear-read", id?: number) {
     setSaving(true);
     setError("");
     try {
       setBox(await invoke<Snapshot>("inbox_action", { action, id: id ?? null }));
-      if (action === "unread" || (action === "delete" && id === selectedId)) {
-        setSelectedId(null);
-      }
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
+      if (action === "delete" && id === selectedId) setSelectedId(null);
+    } catch (e) { setError(String(e)); }
+    finally { setSaving(false); }
   }
 
   function openMessage(msg: Message) {
     setError("");
-    setDetail(null);
     setSelectedId(msg.id);
-    if (!msg.read) {
-      void act("read", msg.id);
-    }
+    if (!msg.read) void act("read", msg.id);
   }
 
   async function runAction(action: "decide" | "stop", runId: number, input?: unknown) {
@@ -209,245 +205,154 @@ export function Inbox({
     try {
       await invoke("automation_action", { action, id: runId, input });
       setRevision(n => n + 1);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSaving(false);
-    }
+    } catch (e) { setError(String(e)); }
+    finally { setSaving(false); }
   }
 
-  if (selected) {
-    const status = detail?.status ?? selected.status ?? undefined;
-    const duration = detail && detail.finished != null ? Math.max(0, detail.finished - detail.started) : null;
-    const bodyText = detail ? (detail.result || (detail.finished == null ? "正在执行…" : selected.text)) : selected.text;
-    const triggerLabel = detail
-      ? detail.schedule === "once"
-        ? "后台任务"
-        : detail.manual
-          ? "手动触发"
-          : "定时计划"
-      : "消息记录";
-    const durationLabel = duration != null ? `${duration} 秒` : detail && detail.finished == null ? "进行中" : "—";
-    const artifacts = extractArtifactPaths(bodyText);
-    const approvalPayload = detail?.approval
-      ? JSON.stringify({ input: detail.approval.input, locations: detail.approval.locations }, null, 2)
-      : "";
+  const status = selected ? (detail?.status ?? selected.status ?? undefined) : undefined;
+  const duration = detail && detail.finished != null ? Math.max(0, detail.finished - detail.started) : null;
+  const liveResult = detail && detail.finished == null ? (streamText || detail.result) : detail?.result;
+  const liveTools = detail && detail.finished == null ? streamTools : (detail?.tools ?? []);
+  const bodyText = selected
+    ? (detail ? (liveResult || (detail.finished == null ? "正在执行…" : selected.text)) : selected.text)
+    : "";
+  const durationLabel = duration != null ? formatDuration(duration) : detail && detail.finished == null ? "进行中" : "—";
+  const artifacts = selected ? extractArtifactPaths(bodyText) : [];
 
-    return <div className="inbox-shell">
-      <div className="inbox-inner">
-        <div className="view-header">
-          <div className="view-header-left">
-            {sidebarToggle}
-            <button type="button" className="btn-back" onClick={() => setSelectedId(null)}>
-              <BackIcon />
-              <span>返回消息列表</span>
+  return <div className="mc-view">
+    <div className={"mc-split" + (contextOpen ? "" : " sidebar-hidden")}>
+      {/* Column 2: Inbox Context Sidebar */}
+      {contextOpen && <div className="mc-list-pane">
+        <div className="mc-pane-head">
+          <h1>收件箱</h1>
+          <div className="mc-pane-head-actions">
+            {unreadCount > 0 && <button type="button" className="mc-btn-ghost" disabled={saving}
+              onClick={() => void act("read")}>全部已读</button>}
+          </div>
+        </div>
+        <div className="mc-list-tools">
+          <div className="mc-seg" role="tablist" aria-label="消息筛选">
+            <button type="button" role="tab" aria-selected={filter === "unread"} onClick={() => setFilter("unread")}>
+              未读{unreadCount > 0 && <em>{unreadCount}</em>}
+            </button>
+            <button type="button" role="tab" aria-selected={filter === "pending"} onClick={() => setFilter("pending")}>
+              待处理{pendingCount > 0 && <em>{pendingCount}</em>}
+            </button>
+            <button type="button" role="tab" aria-selected={filter === "all"} onClick={() => setFilter("all")}>
+              全部{allMessages.length > 0 && <em>{allMessages.length}</em>}
             </button>
           </div>
-          {status && <span className="status-pill" data-state={status}>{statuses[status]}</span>}
+        </div>
+        <div className="mc-list-scroll">
+          {!visible.length ? <div className="mc-empty">
+            <p>{filter === "unread" ? "当前没有未读消息" : filter === "pending" ? "当前没有待处理消息" : "暂无消息"}</p>
+            {filter !== "all" && allMessages.length > 0 && (
+              <button type="button" className="mc-btn-secondary" onClick={() => setFilter("all")}>查看全部消息</button>
+            )}
+          </div> : visible.map(msg => {
+            const waiting = msg.status === "waiting";
+            const failed = msg.status === "failed";
+            const dotCls = waiting ? "waiting" : failed ? "error" : msg.read ? "" : "unread";
+            return <button
+              type="button"
+              key={msg.id}
+              className={"mc-row" + (selectedId === msg.id ? " is-active" : "") + (msg.read ? " is-muted" : "")}
+              onClick={() => openMessage(msg)}>
+              <div className="mc-row-top">
+                <div className="mc-row-title-wrap">
+                  <span className={"mc-dot " + dotCls} />
+                  <span className="mc-row-title">{msg.title}</span>
+                </div>
+                <span className="mc-row-meta">{formatCompactTime(msg.at)}</span>
+              </div>
+              <span className="mc-row-sub">{msg.text}</span>
+            </button>;
+          })}
+        </div>
+      </div>}
+
+      {/* Column 3: Detail Canvas */}
+      <div className="mc-canvas">
+        <div className="mc-topbar">
+          <div className="mc-topbar-left">
+            <h2>{selected ? selected.title : "收件箱"}</h2>
+            {status && <span className="mc-pill" data-state={status}>{statuses[status]}</span>}
+          </div>
+          <div className="mc-topbar-right">
+            {filter === "all" && readCount > 0 && <button type="button" className="mc-btn-ghost danger" disabled={saving}
+              onClick={() => void act("clear-read")}>清空已读</button>}
+            {selected && (!selected.read ? (
+              <button type="button" className="mc-btn-secondary" disabled={saving} onClick={() => void act("read", selected.id)}>标为已读</button>
+            ) : (
+              <button type="button" className="mc-btn-ghost" disabled={saving} onClick={() => void act("unread", selected.id)}>标为未读</button>
+            ))}
+            {selected && <button type="button" className="mc-btn-ghost danger" disabled={saving} onClick={() => void act("delete", selected.id)}>删除</button>}
+            <button type="button" className="mc-btn-ghost" onClick={() => onNavigate("notifications")}>通知设置</button>
+          </div>
         </div>
 
-        <div className="inbox-detail-main">
-          {error && <p className="inbox-error" role="alert">{error}</p>}
-          <article className="detail-card">
-            <div className="detail-head">
-              <h1>{selected.title}</h1>
-            </div>
+        {error && <div className="mc-banner error" role="alert">{error}</div>}
 
-            <dl className="detail-meta-grid">
-              <div>
-                <dt>触发时间</dt>
-                <dd title={formatExactTime(selected.at)}>{formatCompactTime(selected.at)}</dd>
-              </div>
-              <div>
-                <dt>触发方式</dt>
-                <dd>{triggerLabel}</dd>
-              </div>
-              <div>
-                <dt>执行耗时</dt>
-                <dd className="mono">{durationLabel}</dd>
-              </div>
+        <div className="mc-detail-pane">
+          {selected ? <div className="mc-detail-inner">
+            <dl className="mc-meta-grid">
+              <div><dt>触发时间</dt><dd title={formatExactTime(selected.at)}>{formatExactTime(selected.at)}</dd></div>
+              <div><dt>来源</dt><dd>{detail ? (detail.manual ? "手动触发" : "定时自动化") : "消息记录"}</dd></div>
+              <div><dt>执行耗时</dt><dd>{durationLabel}</dd></div>
             </dl>
 
-            <div className="detail-content">
-              {loadingDetail && !detail && <small className="detail-hint">正在加载完整内容…</small>}
-              {artifacts.length > 0 && <div className="aArtifacts">
-                <span className="aArtifactsLabel">检测到的产物文件</span>
-                <div className="aArtifactList">
-                  {artifacts.map(path => <button type="button" key={path} className="btn-secondary" title={path}
-                    onClick={() => void openLocalArtifact(path).catch(e => setError(String(e)))}>
-                    <span>打开 {basename(path)}</span>
-                  </button>)}
-                </div>
-              </div>}
-              <pre className="detail-body">{bodyText}</pre>
-              {detailFallback && <small className="detail-hint">关联的执行记录已过期，当前显示消息摘要。</small>}
-            </div>
+            {liveTools.length > 0 && <div className="aSteps">
+              <div className="aStepsHead"><span>执行步骤</span><small>{liveTools.length} 步</small></div>
+              <ol className="aStepList">
+                {liveTools.map((step, i) => <li key={`${i}-${step}`} className={detail?.finished == null && i === liveTools.length - 1 ? "is-live" : undefined}>
+                  <span className="aStepIdx">{i + 1}</span>
+                  <span className="aStepText">{step}</span>
+                </li>)}
+              </ol>
+            </div>}
 
-            {detail?.approval && <section className="approval-box" aria-label="工具授权确认" role="alert">
-              <div className="approval-head">
-                <strong>工具权限请求</strong>
-                <span>只读模式</span>
+            {artifacts.length > 0 && <div className="aArtifacts">
+              <span className="aArtifactsLabel">检测到的产物文件</span>
+              <div className="aArtifactList">
+                {artifacts.map(path => <button type="button" key={path} className="mc-btn-secondary" title={path}
+                  onClick={() => void openLocalArtifact(path).catch(e => setError(String(e)))}>
+                  <span>打开 {basename(path)}</span>
+                </button>)}
               </div>
-              <p className="approval-title">{detail.approval.title}</p>
-              <pre className="approval-code">{approvalPayload}</pre>
-              <div className="approval-actions">
-                <button type="button" className="btn-secondary" disabled={saving}
-                  onClick={() => void runAction("decide", detail.id, { id: detail.approval!.id, allow: false })}>
-                  拒绝
-                </button>
-                <button type="button" className="btn-primary" disabled={saving}
-                  onClick={() => void runAction("decide", detail.id, { id: detail.approval!.id, allow: true })}>
-                  仅允许这次
-                </button>
-              </div>
-            </section>}
-          </article>
+            </div>}
 
-          <footer className="detail-foot">
-            <div className="foot-group">
-              <button type="button" className="btn-muted" disabled={saving} onClick={() => void act("unread", selected.id)}>
-                <UnreadRingIcon />
-                <span>标为未读</span>
+            {loadingDetail && !detail && <p style={{ fontSize: 12, color: "var(--on-surface-variant)", margin: 0 }}>正在加载完整内容…</p>}
+            <pre className="mc-pre sans">{bodyText}</pre>
+            {detailFallback && <p style={{ fontSize: 12, color: "var(--on-surface-variant)", margin: 0 }}>关联执行记录已过期，当前显示消息摘要。</p>}
+
+            {detail?.approval && <div className="aApproval" role="alert">
+              <div className="aApprovalHead"><strong>工具权限请求</strong><span>单次确认</span></div>
+              <p className="aApprovalTitle">{detail.approval.title}</p>
+              <pre className="mc-pre">{JSON.stringify({ input: detail.approval.input, locations: detail.approval.locations }, null, 2)}</pre>
+              <div className="mc-detail-actions" style={{ justifyContent: "flex-end" }}>
+                <button type="button" className="mc-btn-secondary" disabled={saving}
+                  onClick={() => void runAction("decide", detail.id, { id: detail.approval!.id, allow: false })}>拒绝</button>
+                <button type="button" className="mc-btn-primary" disabled={saving}
+                  onClick={() => void runAction("decide", detail.id, { id: detail.approval!.id, allow: true })}>仅允许这次</button>
+              </div>
+            </div>}
+
+            <div className="mc-detail-actions" style={{ justifyContent: "space-between", paddingTop: 6, borderTop: "1px solid var(--outline-variant)" }}>
+              <div className="mc-detail-actions">
+                {detail && detail.finished == null && <button type="button" className="mc-btn-danger" disabled={saving}
+                  onClick={() => void runAction("stop", detail.id)}>停止执行</button>}
+                {detail?.kind === "cli" && detail.content && detail.content !== "runtime" && (
+                  <button type="button" className="mc-btn-secondary" onClick={() => onNavigate(detail.content === "skills" ? "skills" : "about")}>查看当前状态</button>
+                )}
+              </div>
+              <button type="button" className="mc-btn-secondary" onClick={() => onNavigate("run-" + selected.run)}>
+                打开对应自动化
               </button>
-              <button type="button" className="btn-muted-danger" disabled={saving} onClick={() => void act("delete", selected.id)}>
-                <TrashIcon />
-                <span>删除消息</span>
-              </button>
-              {detail && detail.finished == null && <button type="button" className="btn-danger" disabled={saving}
-                onClick={() => void runAction("stop", detail.id)}>
-                停止执行
-              </button>}
-              {detail?.kind === "cli" && detail.content && detail.content !== "runtime" && <button type="button" className="btn-muted"
-                onClick={() => onNavigate(detail.content === "skills" ? "skills" : "about")}>
-                查看当前状态
-              </button>}
             </div>
-            <button type="button" className="btn-tertiary"
-              onClick={() => onNavigate("run-" + selected.run)}>
-              <SlidersIcon />
-              <span>查看任务详情</span>
-            </button>
-          </footer>
+          </div> : <div className="mc-empty">
+            <p>选择左侧一条消息查看详情</p>
+          </div>}
         </div>
-      </div>
-    </div>;
-  }
-
-  const allMessages = box?.messages ?? [];
-  const unreadCount = allMessages.filter(msg => !msg.read).length;
-  const readCount = allMessages.length - unreadCount;
-  const pendingCount = allMessages.filter(isPending).length;
-  const visible = allMessages.filter(msg => {
-    if (filter === "unread") return !msg.read;
-    if (filter === "pending") return isPending(msg);
-    return true;
-  });
-
-  const emptyLabel = !box
-    ? ""
-    : allMessages.length === 0
-      ? "暂无消息"
-      : filter === "unread"
-        ? "当前没有未读消息"
-        : filter === "pending"
-          ? "当前没有待处理消息"
-          : "暂无消息";
-
-  return <div className="inbox-shell">
-    <div className="inbox-inner">
-      <div className="view-header">
-        <div className="view-header-left">
-          {sidebarToggle}
-          <h1>消息中心</h1>
-        </div>
-        <button type="button" className="btn-secondary" onClick={() => onNavigate("notifications")}>
-          <GearIcon />
-          <span>通知设置</span>
-        </button>
-      </div>
-
-      <div className="filter-bar">
-        <div className="tabs" role="tablist" aria-label="消息筛选">
-          <button type="button" role="tab" aria-selected={filter === "unread"}
-            onClick={() => setFilter("unread")}>
-            未读{unreadCount > 0 ? ` ${unreadCount}` : ""}
-          </button>
-          <button type="button" role="tab" aria-selected={filter === "pending"}
-            onClick={() => setFilter("pending")}>
-            待处理{pendingCount > 0 ? ` ${pendingCount}` : ""}
-          </button>
-          <button type="button" role="tab" aria-selected={filter === "all"}
-            onClick={() => setFilter("all")}>
-            全部
-          </button>
-        </div>
-
-        <div className="filter-actions">
-          {filter === "all" && readCount > 0 && <button type="button" className="btn-muted-danger" disabled={saving}
-            onClick={() => void act("clear-read")}>
-            <TrashIcon />
-            <span>清空已读</span>
-          </button>}
-          {unreadCount > 0 && <button type="button" className="btn-tertiary" disabled={saving}
-            onClick={() => void act("read")}>
-            <DoubleCheckIcon />
-            <span>全部已读</span>
-          </button>}
-        </div>
-      </div>
-
-      <div className="inbox-list-main">
-        {error && <p className="inbox-error" role="alert">{error}</p>}
-        {!visible.length && emptyLabel ? <div className="inbox-empty-card" role="status">
-          <p>{emptyLabel}</p>
-          {filter !== "all" && allMessages.length > 0 && <button type="button" className="btn-tertiary"
-            onClick={() => setFilter("all")}>
-            查看全部消息
-          </button>}
-        </div> : <div className="feed">{visible.map(msg => {
-          const waiting = msg.status === "waiting";
-          const failed = msg.status === "failed";
-          return <article
-            key={msg.id}
-            className={`msg-card ${msg.read ? "is-read" : "is-unread"}${waiting ? " is-waiting" : ""}`}
-            onClick={() => openMessage(msg)}>
-            <div className="msg-row">
-              <div className="msg-left">
-                <span className={msg.read ? "dot read" : "dot unread"} aria-label={msg.read ? "已读" : "未读"} />
-                <h2 className="msg-title" title={msg.title}>{msg.title}</h2>
-                {(waiting || failed) && <span className="status-pill" data-state={msg.status}>{statuses[msg.status!]}</span>}
-              </div>
-              <div className="msg-right">
-                <time title={formatExactTime(msg.at)}>{formatCompactTime(msg.at)}</time>
-                {msg.read ? <span className="read-tag">已读</span> : <button
-                  type="button"
-                  className="mark-read-btn"
-                  title="标为已读"
-                  aria-label={`将${msg.title}标为已读`}
-                  disabled={saving}
-                  onClick={e => {
-                    e.stopPropagation();
-                    void act("read", msg.id);
-                  }}>
-                  <CheckIcon />
-                </button>}
-                <button
-                  type="button"
-                  className="delete-msg-btn"
-                  title="删除消息"
-                  aria-label={`删除${msg.title}`}
-                  disabled={saving}
-                  onClick={e => {
-                    e.stopPropagation();
-                    void act("delete", msg.id);
-                  }}>
-                  <TrashIcon />
-                </button>
-              </div>
-            </div>
-            <p className="msg-preview">{msg.text}</p>
-          </article>;
-        })}</div>}
       </div>
     </div>
   </div>;

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { load } from "./petWindow";
 import { Character, characters, ids, type CharacterId } from "./characters";
 import { petSide, type PetSize } from "./placement";
+import { PERMISSION_OPTIONS, permissionHint, type PermissionMode } from "./PermissionPicker";
 
 const tabs = {
   general: "常规",
@@ -18,6 +19,7 @@ export function isSettingsTab(value: string): value is SettingsTab {
 type Preferences = {
   version: string; autostart: boolean | null;
   character: CharacterId; size: PetSize; compact: boolean | null; top: boolean; agent: string; sound?: boolean;
+  permission?: PermissionMode;
 };
 type Agent = { name: string; available: boolean };
 type Monitor = { quiet: boolean };
@@ -32,6 +34,8 @@ function Switch({ title, hint, value, onChange }: { title: string; hint?: string
 
 type Runtime = { version: string; nodeVersion: string; platform: string; architecture: string };
 type Updates = { mode: string; checked?: number; outcome?: string; latest?: string };
+type Capability = { name: string; access: string; description?: string };
+const ACCESS_LABEL: Record<string, string> = { read: "只读", local: "本地", write: "写入" };
 const modes: Record<string, string> = { check: "仅检查", install: "自动安装", off: "已关闭" };
 const outcomes: Record<string, string> = {
   checking: "检查中", available: "可更新", current: "已是最新", installed: "已安装", failed: "检查失败",
@@ -69,6 +73,20 @@ export function Settings({
   const [update, setUpdate] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [capsOpen, setCapsOpen] = useState(false);
+  const [caps, setCaps] = useState<Capability[] | null>(null);
+  const [capQuery, setCapQuery] = useState("");
+
+  async function openCapabilities() {
+    setCapsOpen(true);
+    if (caps !== null) return;
+    try {
+      const data = await invoke<{ commands: Capability[] }>("settings_info", { topic: "capabilities" });
+      setCaps(data.commands ?? []);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
 
   useEffect(() => {
     void Promise.all([invoke<Preferences>("preferences"), invoke<Monitor>("inbox_state"), invoke<Agent[]>("agents")])
@@ -143,10 +161,19 @@ export function Settings({
         </div>
         <h2>AI 对话引擎</h2>
         <div className="panel">
-          <Row title="TRAE CLI" hint="沿用本机登录状态与只读工具权限；未登录可在终端运行 traecli login">
+          <Row title="TRAE CLI" hint="沿用本机登录状态；未登录可在终端运行 traecli login">
             <span className="badge" data-status={traeReady ? "installed" : "not-installed"}>
               {traeReady ? "已检测到" : "未检测到"}
             </span>
+          </Row>
+          <Row title="执行权限" hint={permissionHint(prefs.permission ?? "full")}>
+            <div className="modes" role="group" aria-label="执行权限">
+              {PERMISSION_OPTIONS.map(opt => <button type="button" key={opt.id}
+                aria-pressed={(prefs.permission ?? "full") === opt.id}
+                onClick={() => change("permission", opt.id)}>
+                {opt.id === "full" ? "Full 自动" : opt.label}
+              </button>)}
+            </div>
           </Row>
         </div>
       </>}
@@ -199,9 +226,50 @@ export function Settings({
             </Row>
           </>}</Info>
           <Row title="手动检查" hint="仅检查，不自动安装"><button type="button" className="action" onClick={check}>检查更新</button></Row>
+          <Row title="CLI 能力目录" hint="查看当前版本内置的全部 engineer-cli 子命令与权限标签">
+            <button type="button" className="action" onClick={() => void openCapabilities()}>查看能力目录</button>
+          </Row>
         </div>
         {update && <p role="status">{update}</p>}
       </div>}
     </fieldset>}
+
+    {capsOpen && <div className="confirm-backdrop" onClick={() => setCapsOpen(false)}>
+      <div className="confirm-card ag-doc-modal" role="dialog" aria-modal="true" aria-labelledby="cli-caps-title"
+        onClick={e => e.stopPropagation()}>
+        <div className="confirm-head">
+          <h2 id="cli-caps-title">CLI 能力目录{caps ? ` · ${caps.length} 项` : ""}</h2>
+          <button type="button" className="confirm-close" aria-label="关闭" onClick={() => setCapsOpen(false)}>
+            <svg className="close-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <input
+          type="search"
+          placeholder="搜索命令名称或功能说明…"
+          value={capQuery}
+          onChange={e => setCapQuery(e.target.value)}
+          style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--outline)", fontSize: 13 }}
+        />
+        <div className="ag-doc-body">
+          {caps === null ? <p className="ag-status">读取中…</p> : (caps.filter(c => {
+            const q = capQuery.trim().toLowerCase();
+            return !q || c.name.toLowerCase().includes(q) || (c.description ?? "").toLowerCase().includes(q);
+          })).map(c => <div key={c.name} style={{ padding: "8px 0", borderBottom: "1px solid var(--outline-variant)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <code style={{ fontWeight: 600, color: "var(--on-surface)" }}>engineer-cli {c.name}</code>
+              <span className="badge" data-status={c.access === "read" ? "installed" : c.access === "write" ? "conflict" : "not-installed"}>
+                {ACCESS_LABEL[c.access] ?? c.access}
+              </span>
+            </div>
+            {c.description && <div style={{ fontSize: 12, color: "var(--on-surface-variant)", marginTop: 3 }}>{c.description}</div>}
+          </div>)}
+        </div>
+        <div className="confirm-actions">
+          <button type="button" className="confirm-cancel" onClick={() => setCapsOpen(false)}>关闭</button>
+        </div>
+      </div>
+    </div>}
   </div>;
 }
