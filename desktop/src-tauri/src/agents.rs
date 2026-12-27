@@ -16,6 +16,7 @@ pub struct AgentProfile {
     pub skills: Vec<String>,
     pub docs: Vec<String>,
     pub permission: String,
+    pub model: String,
     pub needs_repo: bool,
     pub builtin: bool,
     pub updated: i64,
@@ -35,6 +36,7 @@ fn builtin_profiles() -> Vec<AgentProfile> {
             skills: vec![],
             docs: vec![],
             permission: "inherit".into(),
+            model: String::new(),
             needs_repo: false,
             builtin: true,
             updated: 4,
@@ -49,6 +51,7 @@ fn builtin_profiles() -> Vec<AgentProfile> {
             skills: vec!["code-review".into()],
             docs: vec![],
             permission: "inherit".into(),
+            model: String::new(),
             needs_repo: true,
             builtin: true,
             updated: 3,
@@ -63,6 +66,7 @@ fn builtin_profiles() -> Vec<AgentProfile> {
             skills: vec!["pptx".into()],
             docs: vec![],
             permission: "inherit".into(),
+            model: String::new(),
             needs_repo: false,
             builtin: true,
             updated: 2,
@@ -77,6 +81,7 @@ fn builtin_profiles() -> Vec<AgentProfile> {
             skills: vec!["dev-wrapped".into()],
             docs: vec![],
             permission: "inherit".into(),
+            model: String::new(),
             needs_repo: true,
             builtin: true,
             updated: 1,
@@ -96,26 +101,33 @@ pub(crate) fn init(db: &Connection) -> rusqlite::Result<()> {
             skills TEXT NOT NULL DEFAULT '[]',
             docs TEXT NOT NULL DEFAULT '[]',
             permission TEXT NOT NULL DEFAULT 'inherit',
+            model TEXT NOT NULL DEFAULT '',
             needs_repo INTEGER NOT NULL DEFAULT 0,
             builtin INTEGER NOT NULL DEFAULT 0,
             updated INTEGER NOT NULL
         );",
     )?;
     let mut stmt = db.prepare("PRAGMA table_info(agents)")?;
-    let has_docs = stmt
+    let cols: Vec<String> = stmt
         .query_map([], |r| r.get::<_, String>(1))?
-        .any(|c| c.as_deref() == Ok("docs"));
-    if !has_docs {
+        .collect::<rusqlite::Result<_>>()?;
+    if !cols.iter().any(|c| c == "docs") {
         db.execute(
             "ALTER TABLE agents ADD COLUMN docs TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+    if !cols.iter().any(|c| c == "model") {
+        db.execute(
+            "ALTER TABLE agents ADD COLUMN model TEXT NOT NULL DEFAULT ''",
             [],
         )?;
     }
     let defaults = builtin_profiles();
     for agent in &defaults {
         db.execute(
-            "INSERT OR IGNORE INTO agents(id,name,role,avatar,description,instructions,skills,docs,permission,needs_repo,builtin,updated)
-             VALUES(?,?,?,?,?,?,?,?,?,?,1,?)",
+            "INSERT OR IGNORE INTO agents(id,name,role,avatar,description,instructions,skills,docs,permission,model,needs_repo,builtin,updated)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?)",
             params![
                 agent.id,
                 agent.name,
@@ -126,6 +138,7 @@ pub(crate) fn init(db: &Connection) -> rusqlite::Result<()> {
                 json!(agent.skills).to_string(),
                 json!(agent.docs).to_string(),
                 agent.permission,
+                agent.model,
                 agent.needs_repo,
                 agent.updated,
             ],
@@ -155,15 +168,16 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AgentProfile> {
         skills: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(),
         docs: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default(),
         permission: r.get(8)?,
-        needs_repo: r.get(9)?,
-        builtin: r.get(10)?,
-        updated: r.get(11)?,
+        model: r.get(9)?,
+        needs_repo: r.get(10)?,
+        builtin: r.get(11)?,
+        updated: r.get(12)?,
     })
 }
 
 pub(crate) fn list(db: &Connection) -> rusqlite::Result<Vec<AgentProfile>> {
     let mut stmt = db.prepare(
-        "SELECT id,name,role,avatar,description,instructions,skills,docs,permission,needs_repo,builtin,updated
+        "SELECT id,name,role,avatar,description,instructions,skills,docs,permission,model,needs_repo,builtin,updated
          FROM agents ORDER BY builtin DESC, updated DESC, id ASC",
     )?;
     let rows = stmt.query_map([], from_row)?;
@@ -172,7 +186,7 @@ pub(crate) fn list(db: &Connection) -> rusqlite::Result<Vec<AgentProfile>> {
 
 pub(crate) fn get(db: &Connection, id: &str) -> AgentProfile {
     db.query_row(
-        "SELECT id,name,role,avatar,description,instructions,skills,docs,permission,needs_repo,builtin,updated
+        "SELECT id,name,role,avatar,description,instructions,skills,docs,permission,model,needs_repo,builtin,updated
          FROM agents WHERE id=?",
         [id],
         from_row,
@@ -242,7 +256,16 @@ struct SaveInput {
     skills: Option<Vec<String>>,
     docs: Option<Vec<String>>,
     permission: Option<String>,
+    model: Option<String>,
     needs_repo: Option<bool>,
+}
+
+fn valid_model(model: &str) -> bool {
+    model.is_empty()
+        || (model.chars().count() <= 128
+            && !model
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\')))
 }
 
 fn valid_id(id: &str) -> bool {
@@ -280,6 +303,10 @@ fn save(db: &Connection, input: Value) -> Result<AgentProfile, String> {
         p @ ("inherit" | "full" | "workspace" | "readonly") => p,
         _ => return Err("不支持的执行权限模式".into()),
     };
+    let model = data.model.as_deref().map(str::trim).unwrap_or("");
+    if !valid_model(model) {
+        return Err("无效的模型名称".into());
+    }
     let skills: Vec<String> = data
         .skills
         .unwrap_or_default()
@@ -306,7 +333,7 @@ fn save(db: &Connection, input: Value) -> Result<AgentProfile, String> {
             }
             let updated = db
                 .execute(
-                    "UPDATE agents SET name=?,role=?,avatar=?,description=?,instructions=?,skills=?,docs=?,permission=?,needs_repo=?,updated=? WHERE id=?",
+                    "UPDATE agents SET name=?,role=?,avatar=?,description=?,instructions=?,skills=?,docs=?,permission=?,model=?,needs_repo=?,updated=? WHERE id=?",
                     params![
                         name,
                         role,
@@ -316,6 +343,7 @@ fn save(db: &Connection, input: Value) -> Result<AgentProfile, String> {
                         json!(skills).to_string(),
                         json!(docs).to_string(),
                         permission,
+                        model,
                         needs_repo,
                         now,
                         existing,
@@ -330,8 +358,8 @@ fn save(db: &Connection, input: Value) -> Result<AgentProfile, String> {
         None => {
             let new_id = format!("custom-{}", chrono::Local::now().timestamp_millis());
             db.execute(
-                "INSERT INTO agents(id,name,role,avatar,description,instructions,skills,docs,permission,needs_repo,builtin,updated)
-                 VALUES(?,?,?,?,?,?,?,?,?,?,0,?)",
+                "INSERT INTO agents(id,name,role,avatar,description,instructions,skills,docs,permission,model,needs_repo,builtin,updated)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?)",
                 params![
                     new_id,
                     name,
@@ -342,6 +370,7 @@ fn save(db: &Connection, input: Value) -> Result<AgentProfile, String> {
                     json!(skills).to_string(),
                     json!(docs).to_string(),
                     permission,
+                    model,
                     needs_repo,
                     now,
                 ],
@@ -377,7 +406,7 @@ fn reset_builtin(db: &Connection, id: &str) -> Result<AgentProfile, String> {
         .find(|a| a.id == id)
         .ok_or("仅支持重置内置 Agent")?;
     db.execute(
-        "UPDATE agents SET name=?,role=?,avatar=?,description=?,instructions=?,skills=?,docs=?,permission=?,needs_repo=?,updated=? WHERE id=?",
+        "UPDATE agents SET name=?,role=?,avatar=?,description=?,instructions=?,skills=?,docs=?,permission=?,model=?,needs_repo=?,updated=? WHERE id=?",
         params![
             default.name,
             default.role,
@@ -387,6 +416,7 @@ fn reset_builtin(db: &Connection, id: &str) -> Result<AgentProfile, String> {
             json!(default.skills).to_string(),
             json!(default.docs).to_string(),
             default.permission,
+            default.model,
             default.needs_repo,
             default.updated,
             default.id,
@@ -449,12 +479,14 @@ mod tests {
                 "instructions": "请按项目整理本周产出和风险",
                 "skills": ["dev-wrapped"],
                 "permission": "full",
+                "model": "Kimi-K3.1-Pro",
                 "needsRepo": true
             }),
         )
         .unwrap();
         assert!(!created.builtin);
         assert_eq!(created.name, "周报助手");
+        assert_eq!(created.model, "Kimi-K3.1-Pro");
         assert_eq!(resolve_permission(&created, "readonly"), "full");
 
         let prompt = build_prompt(&created, &[], Some("D:\\repo\\app"), "帮我写本周周报");

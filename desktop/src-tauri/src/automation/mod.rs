@@ -222,9 +222,20 @@ pub fn automation_action(
             return Ok(json!(items));
         }
         "history" => {
-            return Ok(json!(
-                store::history(db, id, input.as_i64().unwrap_or(0)).db()?
-            ))
+            let mut items = store::history(db, id, input.as_i64().unwrap_or(0)).db()?;
+            for item in &mut items {
+                if let Some(run_id) = item["id"].as_i64() {
+                    if let Some(active) = inner.active.get(&run_id) {
+                        item["hasApproval"] = json!(active.approval.is_some());
+                        item["toolCount"] = json!(active.tools.len());
+                        let summary = live_summary(active);
+                        if !summary.is_empty() {
+                            item["liveSummary"] = json!(summary);
+                        }
+                    }
+                }
+            }
+            return Ok(json!(items));
         }
         "detail" => {
             let mut data = db
@@ -380,6 +391,61 @@ fn approval(app: &AppHandle, job: &Job, request: Value) -> Result<(), String> {
     Ok(())
 }
 
+fn cli_failure_reason(topic: &str, data: &Value) -> Option<String> {
+    match topic {
+        "updates" if data["outcome"] == "failed" => {
+            Some("更新检查失败 · 上次自动检查未成功，请确认 npm 源和网络。".into())
+        }
+        "skills" => {
+            let mut conflicts: Vec<&str> = data["skills"]
+                .as_array()?
+                .iter()
+                .filter(|s| s["status"] == "conflict")
+                .filter_map(|s| s["name"].as_str())
+                .collect();
+            conflicts.sort_unstable();
+            (!conflicts.is_empty()).then(|| format!("技能目录冲突 · {}", conflicts.join("、")))
+        }
+        _ => None,
+    }
+}
+
+fn append_automation_status_rule(prompt: String) -> String {
+    format!(
+        "{prompt}\n\n[自动化状态约定]\n请直接输出完整结果；仅当任务目标明确失败、命令报错无法恢复或核验未通过时，在回复的最后单独一行输出 [STATUS:FAILED]（正常完成无需输出任何状态标记）。"
+    )
+}
+
+fn classify_ai_outcome(raw: &str) -> (bool, String) {
+    let mut lines: Vec<&str> = raw.lines().collect();
+    let mut failed = false;
+    while let Some(last) = lines.last() {
+        let trimmed = last.trim();
+        if trimmed.is_empty() {
+            lines.pop();
+            continue;
+        }
+        let norm = trimmed
+            .trim_matches(|c| matches!(c, '`' | '*' | '_' | ' '))
+            .to_ascii_uppercase();
+        if norm == "[STATUS:FAILED]" || norm == "STATUS:FAILED" {
+            failed = true;
+            lines.pop();
+            break;
+        }
+        if matches!(
+            norm.as_str(),
+            "[STATUS:OK]" | "[STATUS:SUCCESS]" | "STATUS:OK" | "STATUS:SUCCESS"
+        ) {
+            lines.pop();
+            break;
+        }
+        break;
+    }
+    let cleaned = lines.join("\n").trim().to_owned();
+    (failed, cleaned)
+}
+
 async fn execute(
     app: &AppHandle,
     job: &Job,
@@ -397,6 +463,9 @@ async fn execute(
                 first
             };
             let data = result?;
+            if let Some(reason) = cli_failure_reason(&spec.content, &data) {
+                return Err(reason);
+            }
             if spec.notify == "issues" {
                 let issue = inbox::issue(&spec.content, &Ok(data.clone()));
                 let text = issue.map(|n| format!("{} · {}", n.title, n.text));
@@ -421,7 +490,12 @@ async fn execute(
                 .state::<crate::settings::Preferences>()
                 .current_permission();
             let permission = crate::agents::resolve_permission(&profile, &global_perm).to_owned();
-            let prompt = crate::agents::build_prompt(&profile, &docs, None, &spec.content);
+            let prompt = append_automation_status_rule(crate::agents::build_prompt(
+                &profile,
+                &docs,
+                None,
+                &spec.content,
+            ));
             let emit = |event: Value| {
                 if let Some(request) = event.get("approval") {
                     approval(app, job, request.clone())?;
@@ -460,12 +534,21 @@ async fn execute(
                 }
                 Ok(())
             };
-            timeout(
+            let raw_output = timeout(
                 Duration::from_secs(900),
-                chat::scheduled(chat, &permission, &dir, &prompt, &emit),
+                chat::scheduled(chat, &permission, &profile.model, &dir, &prompt, &emit),
             )
             .await
-            .map_err(|_| "等待授权或执行超过 15 分钟")??
+            .map_err(|_| "等待授权或执行超过 15 分钟")??;
+            let (failed, cleaned) = classify_ai_outcome(&raw_output);
+            if failed {
+                return Err(if cleaned.is_empty() {
+                    "智能体报告任务执行失败".into()
+                } else {
+                    cleaned
+                });
+            }
+            cleaned
         }
         _ => return Err("不支持的任务类型".into()),
     };

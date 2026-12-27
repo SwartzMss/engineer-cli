@@ -503,9 +503,12 @@ export const Chat = forwardRef<ChatHandle, {
               <AgentGlyph id={currentAgent.id} avatar={currentAgent.avatar} />
               <div className="chat-agent-meta">
                 <strong>{currentAgent.name}</strong>
-                <span>{currentAgent.skills.length
-                  ? (currentAgent.skills.length <= 3 ? currentAgent.skills.join(" · ") : `${currentAgent.skills.slice(0, 2).join(" · ")} 等 ${currentAgent.skills.length} 个技能`)
-                  : (currentAgent.role || "TRAE CLI")}</span>
+                <span>{[
+                  currentAgent.model || "",
+                  currentAgent.skills.length
+                    ? (currentAgent.skills.length <= 3 ? currentAgent.skills.join(" · ") : `${currentAgent.skills.slice(0, 2).join(" · ")} 等 ${currentAgent.skills.length} 个技能`)
+                    : (currentAgent.role || "TRAE CLI"),
+                ].filter(Boolean).join(" · ")}</span>
               </div>
               {liveRun && <span className="chat-live-pill"><i aria-hidden="true" />后台运行中</span>}
             </div>}

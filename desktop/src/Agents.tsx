@@ -7,12 +7,14 @@ import {
   AGENT_PERMISSIONS,
   agentPermissionLabel,
   deleteAgent,
+  listTraeModels,
   resetAgent,
   saveAgent,
   type ActiveChatRun,
   type AgentAvatar,
   type AgentPermission,
   type AgentProfile,
+  type TraeModel,
 } from "./agentsStore";
 
 export type TeamSection = "all" | "custom" | "skills" | "memory" | "runtime";
@@ -85,6 +87,7 @@ type DraftAgent = {
   skills: string[];
   docs: string[];
   permission: AgentPermission;
+  model: string;
   needsRepo: boolean;
 };
 
@@ -97,8 +100,18 @@ const emptyDraft: DraftAgent = {
   skills: [],
   docs: [],
   permission: "inherit",
+  model: "",
   needsRepo: false,
 };
+
+const AGENT_PROMPT_PLACEHOLDER = `# 角色定位
+这位智能体擅长解决什么问题？
+
+# 工作方式
+回答风格、分析步骤或输出格式要求…
+
+# 边界与约定
+有哪些需要注意的约束或偏好？`;
 
 export function Agents({
   section,
@@ -121,6 +134,11 @@ export function Agents({
   const [draft, setDraft] = useState<DraftAgent>({ ...emptyDraft });
   const [agentSkillQuery, setAgentSkillQuery] = useState("");
   const [deletingAgent, setDeletingAgent] = useState<AgentProfile | null>(null);
+
+  // Auto-detected TRAE CLI models state
+  const [modelsList, setModelsList] = useState<TraeModel[]>([]);
+  const [defaultModel, setDefaultModel] = useState("");
+  const [modelsLoading, setModelsLoading] = useState(false);
 
   // Auto-detected TRAE CLI skills state
   const [skillsData, setSkillsData] = useState<DetectedSkillsPayload | null>(null);
@@ -146,6 +164,16 @@ export function Agents({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  const loadModels = useCallback(async () => {
+    setModelsLoading(true);
+    try {
+      const data = await listTraeModels();
+      setModelsList(data.models ?? []);
+      setDefaultModel(data.defaultModel ?? "");
+    } catch {}
+    finally { setModelsLoading(false); }
+  }, []);
+
   const loadSkills = useCallback(async () => {
     setSkillsLoading(true);
     try {
@@ -169,10 +197,11 @@ export function Agents({
 
   useEffect(() => {
     void loadSkills();
+    void loadModels();
     void invoke<AgentBin[]>("agents")
       .then(list => setTraeOnline(list.some(a => a.name === "TRAE CLI" && a.available)))
       .catch(() => setTraeOnline(false));
-  }, [loadSkills]);
+  }, [loadSkills, loadModels]);
 
   useEffect(() => {
     setError("");
@@ -195,8 +224,16 @@ export function Agents({
     return () => { live = false; };
   }, [selectedSkill]);
 
+  useEffect(() => {
+    if (!editingId || deletingAgent) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving) setEditingId(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editingId, deletingAgent, saving]);
+
   function openNewAgent() {
-    onSectionChange("all");
     setEditingId("new");
     setDraft({ ...emptyDraft });
     setAgentSkillQuery("");
@@ -207,7 +244,12 @@ export function Agents({
   function openEditAgent(agent: AgentProfile) {
     setEditingId(agent.id);
     setAgentSkillQuery("");
-    setDraft({ ...agent, skills: [...agent.skills], docs: [...(agent.docs ?? [])] });
+    setDraft({
+      ...agent,
+      model: agent.model ?? "",
+      skills: [...agent.skills],
+      docs: [...(agent.docs ?? [])],
+    });
     setError("");
     setNotice("");
   }
@@ -228,12 +270,13 @@ export function Agents({
         skills: draft.skills,
         docs: draft.docs,
         permission: draft.permission,
+        model: draft.model,
         needsRepo: draft.needsRepo,
       });
       await onAgentsChanged();
-      setEditingId(saved.id);
-      setDraft({ ...saved, skills: [...saved.skills], docs: [...(saved.docs ?? [])] });
-      setNotice(editingId === "new" ? `已创建智能体「${saved.name}」` : `已保存「${saved.name}」配置`);
+      const created = editingId === "new";
+      setEditingId(null);
+      setNotice(created ? `已创建智能体「${saved.name}」` : `已保存「${saved.name}」配置`);
     } catch (e) { setError(String(e)); }
     finally { setSaving(false); }
   }
@@ -245,7 +288,7 @@ export function Agents({
     try {
       const restored = await resetAgent(draft.id);
       await onAgentsChanged();
-      setDraft({ ...restored, skills: [...restored.skills], docs: [...(restored.docs ?? [])] });
+      setDraft({ ...restored, model: restored.model ?? "", skills: [...restored.skills], docs: [...(restored.docs ?? [])] });
       setNotice(`已将「${restored.name}」恢复默认`);
     } catch (e) { setError(String(e)); }
     finally { setSaving(false); }
@@ -318,6 +361,12 @@ export function Agents({
   const customAgents = agents.filter(a => !a.builtin);
   const shownAgents = section === "custom" ? customAgents : agents;
   const activeAgent = editingId && editingId !== "new" ? agents.find(a => a.id === editingId) ?? null : null;
+  const modelLabel = (id?: string) => {
+    if (!id) return "";
+    return modelsList.find(m => m.id === id)?.name ?? id;
+  };
+  const selectedModelMeta = draft.model ? modelsList.find(m => m.id === draft.model) : undefined;
+  const defaultModelDisplay = defaultModel ? (modelsList.find(m => m.id === defaultModel)?.name ?? defaultModel) : "";
 
   return <div className="mc-view">
     <div className={"mc-split" + (contextOpen ? "" : " sidebar-hidden")}>
@@ -376,119 +425,16 @@ export function Agents({
         {(section === "all" || section === "custom") && <>
           <div className="mc-topbar">
             <div className="mc-topbar-left">
-              {editingId ? <>
-                <button type="button" className="mc-btn-ghost" onClick={() => setEditingId(null)}>返回列表</button>
-                <h2>{editingId === "new" ? "新建智能体" : draft.name}</h2>
-              </> : <>
-                <BotIcon />
-                <h2>{section === "all" ? "全部智能体" : "自定义智能体"}</h2>
-              </>}
-            </div>
-            <div className="mc-topbar-right">
-              {editingId ? <>
-                {activeAgent && <button type="button" className="mc-btn-primary" onClick={() => onStartChat(activeAgent)}>发起对话</button>}
-                {activeAgent?.builtin && <button type="button" className="mc-btn-ghost" disabled={saving} onClick={() => void handleResetBuiltin()}>恢复默认</button>}
-                {activeAgent && !activeAgent.builtin && <button type="button" className="mc-btn-ghost danger" disabled={saving} onClick={() => setDeletingAgent(activeAgent)}>删除</button>}
-              </> : <button type="button" className="mc-btn-primary" onClick={openNewAgent}>新建智能体</button>}
+              <BotIcon />
+              <h2>{section === "all" ? "全部智能体" : "自定义智能体"}</h2>
             </div>
           </div>
 
-          {error && <div className="mc-banner error" role="alert">{error}</div>}
+          {error && !editingId && <div className="mc-banner error" role="alert">{error}</div>}
           {notice && <div className="mc-banner info" role="status">{notice}</div>}
 
           <div className="mc-detail-pane">
-            {editingId ? <div className="mc-detail-inner">
-              <form className="mc-form" onSubmit={e => { e.preventDefault(); void submitAgent(); }}>
-                <label className="mc-field">
-                  <span>Agent 名称</span>
-                  <input required maxLength={24} placeholder="例如：周报助手 / SQL 性能专家"
-                    value={draft.name} onChange={e => setDraft(old => ({ ...old, name: e.target.value }))} />
-                </label>
-
-                <label className="mc-field">
-                  <span>角色提示词（System Prompt）</span>
-                  <textarea rows={5} maxLength={6000}
-                    placeholder="定义这位 Agent 的职责、风格与输出规范…"
-                    value={draft.instructions} onChange={e => setDraft(old => ({ ...old, instructions: e.target.value }))} />
-                </label>
-
-                <div className="mc-field">
-                  <div className="ag-skill-head">
-                    <span className="mc-field-label">优先使用的 TRAE CLI Skills（选填 · {draft.skills.length}/12）</span>
-                    {draft.skills.length > 0 && <button type="button" className="mc-btn-ghost"
-                      onClick={() => setDraft(old => ({ ...old, skills: [] }))}>清空</button>}
-                  </div>
-                  {draft.skills.length > 0 ? <div className="mc-chips">
-                    {draft.skills.map(name => <button
-                      type="button"
-                      key={name}
-                      className="mc-chip-toggle mono"
-                      aria-pressed={true}
-                      title="点击移除该技能"
-                      onClick={() => setDraft(old => ({ ...old, skills: old.skills.filter(s => s !== name) }))}>
-                      <span>{name}</span>
-                      <span aria-hidden="true" style={{ opacity: 0.75, marginLeft: 2 }}>×</span>
-                    </button>)}
-                  </div> : <span className="ag-skill-hint">未指定时，默认可使用本机 TRAE CLI 全部已安装的技能</span>}
-
-                  <div className="ag-skill-picker">
-                    <input
-                      type="search"
-                      className="ag-skill-search"
-                      placeholder={`搜索本机检测到的 ${detectedSkills.length} 个 TRAE CLI 技能（如 lark / tavily / wiki）…`}
-                      value={agentSkillQuery}
-                      onChange={e => setAgentSkillQuery(e.target.value)}
-                    />
-                    <div className="ag-skill-list">
-                      {!pickableSkills.length ? <div className="ag-skill-empty">
-                        {agentSkillQuery ? "未找到匹配的本机技能" : "暂未检测到本机 TRAE CLI 技能"}
-                      </div> : pickableSkills.map(skill => {
-                        const checked = draft.skills.includes(skill.name);
-                        const maxed = !checked && draft.skills.length >= 12;
-                        return <button
-                          type="button"
-                          key={`${skill.source}:${skill.name}`}
-                          className={"ag-skill-opt" + (checked ? " is-selected" : "")}
-                          disabled={maxed}
-                          onClick={() => setDraft(old => ({
-                            ...old,
-                            skills: checked
-                              ? old.skills.filter(s => s !== skill.name)
-                              : [...old.skills, skill.name],
-                          }))}>
-                          <span className={"ag-skill-check" + (checked ? " is-checked" : "")} aria-hidden="true">
-                            {checked && <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M2.5 6.2 5 8.6 9.5 3.6" />
-                            </svg>}
-                          </span>
-                          <div className="ag-skill-meta">
-                            <div className="ag-skill-top">
-                              <code>{skill.name}</code>
-                              <span className="ag-skill-src">{skill.source}</span>
-                            </div>
-                            {skill.description && <small>{skill.description}</small>}
-                          </div>
-                        </button>;
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                <label className="mc-field">
-                  <span>默认执行权限</span>
-                  <select value={draft.permission} onChange={e => setDraft(old => ({ ...old, permission: e.target.value as AgentPermission }))}>
-                    {AGENT_PERMISSIONS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-                  </select>
-                </label>
-
-                <div className="mc-detail-actions" style={{ justifyContent: "flex-end", paddingTop: 4 }}>
-                  <button type="button" className="mc-btn-secondary" onClick={() => setEditingId(null)}>取消</button>
-                  <button type="submit" className="mc-btn-primary" disabled={saving || !draft.name.trim()}>
-                    {saving ? "保存中…" : editingId === "new" ? "创建智能体" : "保存配置"}
-                  </button>
-                </div>
-              </form>
-            </div> : <div className="mc-detail-inner">
+            <div className="mc-detail-inner">
               {!shownAgents.length ? <div className="mc-empty">
                 <p>还没有自定义智能体</p>
                 <button type="button" className="mc-btn-primary" onClick={openNewAgent}>新建智能体</button>
@@ -506,6 +452,7 @@ export function Agents({
                       <div className="mc-roster-info">
                         <strong>{agent.name}</strong>
                         <span>
+                          {agent.model ? `${modelLabel(agent.model)} · ` : ""}
                           {agent.skills.length
                             ? (agent.skills.length <= 3 ? agent.skills.join(" · ") : `${agent.skills.slice(0, 2).join(" · ")} 等 ${agent.skills.length} 个技能`)
                             : (agent.role || "默认可用全部 TRAE CLI 技能")}
@@ -521,7 +468,7 @@ export function Agents({
                   </div>;
                 })}
               </div>}
-            </div>}
+            </div>
           </div>
         </>}
 
@@ -680,6 +627,191 @@ export function Agents({
         </>}
       </div>
     </div>
+
+    {editingId && <div className="auto-studio-backdrop" onClick={() => !saving && setEditingId(null)}>
+      <form
+        className="auto-studio-modal ag-studio-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ag-studio-heading"
+        onClick={e => e.stopPropagation()}
+        onSubmit={e => { e.preventDefault(); void submitAgent(); }}>
+        <div className="auto-studio-head">
+          <div className="auto-studio-crumb">
+            <span className="auto-studio-badge"><BotIcon /></span>
+            <strong id="ag-studio-heading">{editingId === "new" ? "新建智能体" : "编辑智能体"}</strong>
+            <span className="auto-studio-sep">·</span>
+            <span className="auto-studio-sub">基于本机 TRAE CLI 的专职协作智能体</span>
+          </div>
+          <button type="button" className="confirm-close" disabled={saving} aria-label="关闭" onClick={() => setEditingId(null)}>
+            <CloseIcon />
+          </button>
+        </div>
+
+        {error && <div className="mc-banner error" style={{ margin: "10px 20px 0" }} role="alert">{error}</div>}
+
+        <div className="auto-studio-body ag-studio-body">
+          {/* Left: Name + System Prompt Editor */}
+          <div className="auto-studio-main">
+            <input
+              autoFocus
+              required
+              maxLength={24}
+              disabled={saving}
+              className="auto-studio-title"
+              aria-label="智能体名称"
+              placeholder="智能体名称"
+              value={draft.name}
+              onChange={e => setDraft(old => ({ ...old, name: e.target.value }))}
+            />
+            <div className="auto-studio-label-row">
+              <strong>角色提示词（System Prompt）</strong>
+              <span>每次与该智能体对话时自动加载</span>
+            </div>
+            <textarea
+              disabled={saving}
+              maxLength={6000}
+              className="auto-studio-editor"
+              placeholder={AGENT_PROMPT_PLACEHOLDER}
+              value={draft.instructions}
+              onChange={e => setDraft(old => ({ ...old, instructions: e.target.value }))}
+            />
+          </div>
+
+          {/* Right: Model, Skills & Permission Rail */}
+          <div className="auto-studio-rail">
+            <div className="auto-rail-group">
+              <div className="ag-skill-head">
+                <label className="auto-rail-label" htmlFor="ag-model-select">模型</label>
+                <button type="button" className="mc-btn-ghost" disabled={modelsLoading || saving}
+                  onClick={() => void loadModels()}>{modelsLoading ? "读取中…" : "刷新"}</button>
+              </div>
+              <label className="auto-sub-field">
+                <select
+                  id="ag-model-select"
+                  disabled={saving}
+                  value={draft.model}
+                  onChange={e => setDraft(old => ({ ...old, model: e.target.value }))}>
+                  <option value="">
+                    {defaultModelDisplay ? `跟随 TRAE CLI 默认（${defaultModelDisplay}）` : "跟随 TRAE CLI 默认"}
+                  </option>
+                  {draft.model && !modelsList.some(m => m.id === draft.model) && (
+                    <option value={draft.model}>{draft.model}</option>
+                  )}
+                  {modelsList.map(m => <option key={m.id} value={m.id}>
+                    {m.name}{m.contextWindow ? ` · ${Math.round(m.contextWindow / 1000)}K` : ""}
+                  </option>)}
+                </select>
+              </label>
+              <span className="ag-skill-hint">
+                {selectedModelMeta
+                  ? [selectedModelMeta.contextWindow ? `${Math.round(selectedModelMeta.contextWindow / 1000)}K 上下文` : "", selectedModelMeta.description].filter(Boolean).join(" · ") || "使用该指定模型运行"
+                  : "留空则沿用本机 traecli.toml 默认模型"}
+              </span>
+            </div>
+
+            <div className="auto-rail-group">
+              <div className="ag-skill-head">
+                <span className="auto-rail-label">优先 Skills（选填 · {draft.skills.length}/12）</span>
+                {draft.skills.length > 0 && <button type="button" className="mc-btn-ghost" disabled={saving}
+                  onClick={() => setDraft(old => ({ ...old, skills: [] }))}>清空</button>}
+              </div>
+              {draft.skills.length > 0 ? <div className="mc-chips">
+                {draft.skills.map(name => <button
+                  type="button"
+                  key={name}
+                  disabled={saving}
+                  className="mc-chip-toggle mono"
+                  aria-pressed={true}
+                  title="点击移除该技能"
+                  onClick={() => setDraft(old => ({ ...old, skills: old.skills.filter(s => s !== name) }))}>
+                  <span>{name}</span>
+                  <span aria-hidden="true" style={{ opacity: 0.75, marginLeft: 2 }}>×</span>
+                </button>)}
+              </div> : <span className="ag-skill-hint">未指定时默认可用本机全部 TRAE CLI 技能</span>}
+
+              <div className="ag-skill-picker">
+                <input
+                  type="search"
+                  disabled={saving}
+                  className="ag-skill-search"
+                  placeholder={`搜索本机 ${detectedSkills.length} 个技能…`}
+                  value={agentSkillQuery}
+                  onChange={e => setAgentSkillQuery(e.target.value)}
+                />
+                <div className="ag-skill-list ag-studio-skill-list">
+                  {!pickableSkills.length ? <div className="ag-skill-empty">
+                    {agentSkillQuery ? "未找到匹配的本机技能" : "暂未检测到本机 TRAE CLI 技能"}
+                  </div> : pickableSkills.map(skill => {
+                    const checked = draft.skills.includes(skill.name);
+                    const maxed = !checked && draft.skills.length >= 12;
+                    return <button
+                      type="button"
+                      key={`${skill.source}:${skill.name}`}
+                      className={"ag-skill-opt" + (checked ? " is-selected" : "")}
+                      disabled={saving || maxed}
+                      onClick={() => setDraft(old => ({
+                        ...old,
+                        skills: checked
+                          ? old.skills.filter(s => s !== skill.name)
+                          : [...old.skills, skill.name],
+                      }))}>
+                      <span className={"ag-skill-check" + (checked ? " is-checked" : "")} aria-hidden="true">
+                        {checked && <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M2.5 6.2 5 8.6 9.5 3.6" />
+                        </svg>}
+                      </span>
+                      <div className="ag-skill-meta">
+                        <div className="ag-skill-top">
+                          <code>{skill.name}</code>
+                          <span className="ag-skill-src">{skill.source}</span>
+                        </div>
+                        {skill.description && <small>{skill.description}</small>}
+                      </div>
+                    </button>;
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="auto-rail-group">
+              <label className="auto-sub-field">
+                <span>默认执行权限</span>
+                <select disabled={saving} value={draft.permission}
+                  onChange={e => setDraft(old => ({ ...old, permission: e.target.value as AgentPermission }))}>
+                  {AGENT_PERMISSIONS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {activeAgent && <div className="auto-rail-group ag-studio-extra">
+              {activeAgent.builtin ? (
+                <button type="button" className="mc-btn-secondary" disabled={saving}
+                  onClick={() => void handleResetBuiltin()}>恢复默认配置</button>
+              ) : (
+                <button type="button" className="mc-btn-danger" disabled={saving}
+                  onClick={() => setDeletingAgent(activeAgent)}>删除这位智能体</button>
+              )}
+            </div>}
+          </div>
+        </div>
+
+        <div className="auto-studio-foot">
+          <span className="auto-studio-foot-note">
+            <BotIcon />
+            <span>配置保存在本机，随时可在聊天中点名协作。</span>
+          </span>
+          <div className="auto-studio-foot-actions">
+            {activeAgent && <button type="button" className="mc-btn-secondary" disabled={saving}
+              onClick={() => { setEditingId(null); onStartChat(activeAgent); }}>发起对话</button>}
+            <button type="button" className="mc-btn-secondary" disabled={saving} onClick={() => setEditingId(null)}>取消</button>
+            <button type="submit" className="auto-studio-submit" disabled={saving || !draft.name.trim()}>
+              {saving ? "保存中…" : editingId === "new" ? "创建智能体" : "保存修改"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>}
 
     {deletingAgent && <div className="confirm-backdrop" onClick={() => !saving && setDeletingAgent(null)}>
       <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="del-agent-title" onClick={e => e.stopPropagation()}>

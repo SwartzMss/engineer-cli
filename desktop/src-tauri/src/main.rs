@@ -124,6 +124,7 @@ fn main() {
             agents::agents_action,
             knowledge::knowledge_action,
             chat::agents,
+            chat::trae_models,
             chat::active_chats,
             chat::decide,
             chat::chat,

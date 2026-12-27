@@ -84,6 +84,96 @@ pub fn agents() -> Vec<Value> {
         .collect()
 }
 
+fn read_default_trae_model() -> String {
+    let home = env::var_os("USERPROFILE")
+        .or_else(|| env::var_os("HOME"))
+        .map(PathBuf::from);
+    let Some(path) = home.map(|h| h.join(".trae").join("traecli.toml")) else {
+        return String::new();
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return String::new();
+    };
+    parse_default_model_toml(&raw)
+}
+
+fn parse_default_model_toml(raw: &str) -> String {
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            break;
+        }
+        if let Some(rest) = trimmed.strip_prefix("model") {
+            let rest = rest.trim_start();
+            if let Some(val) = rest.strip_prefix('=') {
+                let val = val.split('#').next().unwrap_or("").trim();
+                let unquoted = val
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .or_else(|| val.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+                    .unwrap_or(val);
+                return unquoted.trim().to_owned();
+            }
+        }
+    }
+    String::new()
+}
+
+fn parse_trae_models_json(raw: &[u8]) -> Result<Vec<Value>, String> {
+    let parsed: Value = serde_json::from_slice(raw).map_err(|_| "无法解析 TRAE CLI 模型列表")?;
+    let list = parsed.as_array().ok_or("TRAE CLI 模型列表格式无效")?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in list {
+        let name = item["name"].as_str().map(str::trim).unwrap_or("");
+        let id = item["config_name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(name);
+        if id.is_empty() || !seen.insert(id.to_owned()) {
+            continue;
+        }
+        out.push(json!({
+            "id": id,
+            "name": if name.is_empty() { id } else { name },
+            "provider": item["provider"].as_str().unwrap_or("trae"),
+            "description": item["description"].as_str().unwrap_or(""),
+            "contextWindow": item["context_window"].as_u64(),
+        }));
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn trae_models(window: WebviewWindow) -> Result<Value, String> {
+    check(&window)?;
+    let default_model = read_default_trae_model();
+    let Some(bin) = resolve(&AGENTS[0]) else {
+        return Ok(json!({ "defaultModel": default_model, "models": [] }));
+    };
+    let mut cmd = Command::new(bin);
+    cmd.args(["models", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let output = timeout(Duration::from_secs(10), cmd.output())
+        .await
+        .map_err(|_| "获取 TRAE CLI 模型列表超时")?
+        .map_err(|_| "无法执行 traecli models")?;
+    if !output.status.success() {
+        return Err("获取 TRAE CLI 模型列表失败，请确认已完成 traecli login".into());
+    }
+    let models = parse_trae_models_json(&output.stdout)?;
+    Ok(json!({
+        "defaultModel": default_model,
+        "models": models,
+    }))
+}
+
 // A Windows CLI shim may spawn node.exe. Closing the job ends the entire session.
 #[cfg(windows)]
 fn job(child: &Child) -> Result<std::os::windows::io::OwnedHandle, String> {
@@ -117,6 +207,7 @@ fn job(child: &Child) -> Result<std::os::windows::io::OwnedHandle, String> {
 struct Session {
     agent: String,
     permission: String,
+    model: String,
     id: String,
     next: u64,
     input: ChildStdin,
@@ -375,6 +466,7 @@ impl Session {
     async fn start(
         name: &str,
         permission: &str,
+        model: &str,
         dir: &Path,
         previous: Option<&str>,
         turn: &mut Turn<'_>,
@@ -386,8 +478,12 @@ impl Session {
         let bin = resolve(agent).ok_or_else(|| format!("未找到 {name}，请先安装并登录"))?;
         std::fs::create_dir_all(dir).map_err(|_| "无法创建助手工作目录")?;
         let mut cmd = Command::new(bin);
-        cmd.args(permission_args(permission))
-            .current_dir(dir)
+        cmd.args(permission_args(permission));
+        let clean_model = model.trim();
+        if !clean_model.is_empty() {
+            cmd.arg("-c").arg(format!("model=\"{clean_model}\""));
+        }
+        cmd.current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -400,6 +496,7 @@ impl Session {
         let mut session = Self {
             agent: name.to_owned(),
             permission: permission.to_owned(),
+            model: clean_model.to_owned(),
             id: String::new(),
             next: 0,
             input: child.stdin.take().ok_or(DISCONNECTED)?,
@@ -529,6 +626,7 @@ impl Session {
 pub async fn scheduled(
     state: &Chat,
     permission: &str,
+    model: &str,
     dir: &Path,
     text: &str,
     emit: Emit<'_>,
@@ -563,7 +661,8 @@ pub async fn scheduled(
         tools: vec![],
     };
     let work = async {
-        let mut session = Session::start("TRAE CLI", permission, dir, None, &mut turn).await?;
+        let mut session =
+            Session::start("TRAE CLI", permission, model, dir, None, &mut turn).await?;
         session.prompt(text, &mut turn).await?;
         Ok::<_, String>(turn.text.clone())
     };
@@ -620,6 +719,7 @@ pub async fn chat(
     };
     let global_perm = prefs.current_permission();
     let effective_perm = crate::agents::resolve_permission(&profile, &global_perm).to_owned();
+    let effective_model = profile.model.trim().to_owned();
     let user_body = if text.trim().is_empty() {
         "请查看并分析我附加的本地文件。".to_owned()
     } else {
@@ -680,6 +780,7 @@ pub async fn chat(
             let mut candidate = slot.idle.remove(&cid)?;
             if candidate.agent == agent
                 && candidate.permission == effective_perm
+                && candidate.model == effective_model
                 && previous.as_deref() == Some(candidate.id.as_str())
                 && matches!(candidate.child.try_wait(), Ok(None))
             {
@@ -790,6 +891,7 @@ pub async fn chat(
                     Session::start(
                         &agent,
                         &effective_perm,
+                        &effective_model,
                         &dir,
                         previous.as_deref(),
                         &mut turn,
@@ -978,6 +1080,22 @@ pub async fn chat(
 mod tests {
     use super::*;
     #[test]
+    fn parses_trae_models_and_default_toml() {
+        let toml = "model = \"deepseek-v4-flash\" # default\n[mcp_servers]\nmodel = \"ignored\"\n";
+        assert_eq!(parse_default_model_toml(toml), "deepseek-v4-flash");
+
+        let raw = br#"[
+            {"name":"Doubao-Seed-Code","config_name":"Doubao_1_6","provider":"trae","description":"coding","context_window":184000},
+            {"name":"Kimi-K3","config_name":"Kimi-K3","provider":"trae"}
+        ]"#;
+        let parsed = parse_trae_models_json(raw).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0]["id"], "Doubao_1_6");
+        assert_eq!(parsed[0]["name"], "Doubao-Seed-Code");
+        assert_eq!(parsed[0]["contextWindow"], 184000);
+    }
+
+    #[test]
     fn permission_modes_map_to_expected_acp_flags() {
         assert!(permission_args("full").contains(&"sandbox_mode=\"danger-full-access\""));
         assert!(permission_args("full").contains(&"approval_policy=\"never\""));
@@ -1066,7 +1184,7 @@ mod tests {
             };
             let dir = env::temp_dir().join(format!("xy-acp-test-{}", std::process::id()));
             timeout(Duration::from_secs(90), async {
-                let mut s = Session::start("TRAE CLI", "readonly", &dir, None, &mut turn)
+                let mut s = Session::start("TRAE CLI", "readonly", "", &dir, None, &mut turn)
                     .await
                     .unwrap();
                 s.prompt(

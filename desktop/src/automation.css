@@ -561,6 +561,276 @@
   background:var(--surface-card); border-color:var(--primary); color:var(--on-surface); font-weight:600;
 }
 .auto-run-detail { display:flex; flex-direction:column; gap:12px; }
+
+/* Multica 3-Section Automation Detail & Expandable Run History */
+.auto-detail-stack { gap: 22px; }
+.auto-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.auto-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 24px;
+}
+.auto-sec-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.auto-sec-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.auto-sec-title small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.auto-executor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 9999px;
+  background: var(--surface-muted);
+  border: 1px solid var(--outline-variant);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--on-surface-strong);
+}
+.auto-executor-pill .ag-avatar.sm { width: 20px; height: 20px; border-radius: 50%; }
+.auto-executor-pill .ag-avatar.sm svg { width: 11px; height: 11px; }
+.auto-executor-pill small { font-size: 11px; color: var(--on-surface-variant); }
+
+.auto-card-box {
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: var(--surface-card);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.auto-runbook-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--on-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.auto-runbook-text.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mc-view .auto-expand-link {
+  align-self: flex-start;
+  padding: 2px 6px;
+  margin-left: -6px;
+  font-size: 12px;
+  color: #2563eb;
+}
+
+.auto-trigger-card {
+  padding: 12px 15px;
+  border-radius: 10px;
+  background: var(--surface-card);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.auto-trigger-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.auto-trigger-ic {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--on-surface-variant);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-top: 1px;
+}
+.auto-trigger-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.auto-trigger-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.auto-trigger-main strong { font-size: 13px; font-weight: 600; color: var(--on-surface); }
+.auto-trigger-main span { font-size: 12.5px; color: var(--on-surface-strong); }
+.auto-trigger-info small { font-size: 11.5px; color: var(--on-surface-variant); }
+.auto-trigger-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.auto-trigger-next {
+  font-size: 12px;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.auto-trigger-next.is-paused { color: #9ca3af; }
+
+.auto-history-empty {
+  padding: 16px 18px;
+  border-radius: 10px;
+  border: 1px dashed var(--outline);
+  background: #fafbfc;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+}
+
+.auto-run-list {
+  border: 1px solid var(--outline-variant);
+  border-radius: 10px;
+  background: var(--surface-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.auto-run-item + .auto-run-item {
+  border-top: 1px solid var(--outline-variant);
+}
+.auto-run-item.is-live {
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+}
+.mc-view .auto-run-row {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 11px 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.mc-view .auto-run-row:hover {
+  background: #f9fafb;
+}
+.auto-run-item.is-open > .auto-run-row {
+  background: #f8f9fb;
+}
+.auto-chevron {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--on-surface-variant);
+  transition: transform 130ms ease-out;
+}
+.auto-chevron.is-open { transform: rotate(90deg); color: var(--on-surface); }
+.auto-run-time {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--on-surface);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.auto-run-origin {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-muted);
+  color: var(--on-surface-variant);
+  flex: none;
+}
+.auto-run-preview {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auto-run-item.is-live .auto-run-preview {
+  color: #1d4ed8;
+  font-weight: 500;
+}
+.auto-run-steps-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: #2563eb;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.auto-run-dur {
+  font-size: 11.5px;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.auto-run-expand {
+  padding: 12px 16px 16px 36px;
+  border-top: 1px solid var(--outline-variant);
+  background: #fcfcfd;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.auto-run-expand-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.mc-view .auto-inline-stop {
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: 11.5px;
+}
+.auto-run-pre {
+  max-height: 340px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.mc-view .auto-load-more {
+  width: 100%;
+  padding: 10px 14px;
+  border-top: 1px solid var(--outline-variant);
+  background: #fafbfc;
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mc-view .auto-load-more:hover:enabled {
+  background: var(--surface-muted);
+  color: var(--on-surface);
+}
 .automation textarea { resize:vertical; line-height:1.55; }
 .automation footer { margin-top:14px; justify-content:flex-end; font-size:12px; }
 .automation button.aHistory { width:100%; gap:14px; }
