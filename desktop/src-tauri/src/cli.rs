@@ -323,6 +323,96 @@ pub fn open_local_artifact(window: tauri::WebviewWindow, path: String) -> Result
     open_with_system(&valid)
 }
 
+#[cfg(windows)]
+fn browse_folder_native(
+    owner: Option<isize>,
+    title: &str,
+    initial: Option<&str>,
+) -> Result<Option<String>, String> {
+    use windows::{
+        core::HSTRING,
+        Win32::{
+            Foundation::{ERROR_CANCELLED, HWND},
+            System::Com::{
+                CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+                CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+            },
+            UI::Shell::{
+                FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
+                FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+            },
+        },
+    };
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let need_uninit = hr.is_ok();
+        let result = (|| -> windows::core::Result<Option<String>> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            let mut opts = dialog.GetOptions()?;
+            opts |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+            dialog.SetOptions(opts)?;
+            dialog.SetTitle(&HSTRING::from(title))?;
+            if let Some(dir) = initial.map(str::trim).filter(|s| !s.is_empty()) {
+                let candidate = Path::new(dir);
+                if candidate.is_dir() {
+                    if let Ok(folder) =
+                        SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(dir), None)
+                    {
+                        let _ = dialog.SetFolder(&folder);
+                    }
+                }
+            }
+            let hwnd = owner.map(|p| HWND(p as *mut _));
+            match dialog.Show(hwnd) {
+                Ok(()) => {}
+                Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+                Err(e) => return Err(e),
+            }
+            let item = dialog.GetResult()?;
+            let raw = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let selected = raw.to_string().ok();
+            CoTaskMemFree(Some(raw.0.cast()));
+            Ok(selected)
+        })();
+        if need_uninit {
+            CoUninitialize();
+        }
+        result.map_err(|e| format!("无法打开文件夹选择器：{e}"))
+    }
+}
+
+#[cfg(not(windows))]
+fn browse_folder_native(
+    _owner: Option<isize>,
+    _title: &str,
+    _initial: Option<&str>,
+) -> Result<Option<String>, String> {
+    Err("当前系统暂不支持原生文件夹选择器".into())
+}
+
+#[tauri::command]
+pub async fn pick_folder(
+    window: tauri::WebviewWindow,
+    title: Option<String>,
+    initial: Option<String>,
+) -> Result<Option<String>, String> {
+    check_main(&window)?;
+    let heading = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("选择本地仓库文件夹")
+        .to_owned();
+    #[cfg(windows)]
+    let owner = window.hwnd().ok().map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let owner = None;
+    tokio::task::spawn_blocking(move || browse_folder_native(owner, &heading, initial.as_deref()))
+        .await
+        .map_err(|_| "文件夹选择器意外中止".to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

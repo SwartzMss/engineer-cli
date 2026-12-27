@@ -269,3 +269,21 @@ fn once_background_run_executes_once_notifies_and_appears_in_runs_feed() {
     assert_eq!(feed[0]["schedule"], "once");
     assert_eq!(inbox::alert_state(&db).unwrap()["unread"], 1);
 }
+
+#[test]
+fn live_summary_prefers_latest_output_line_then_latest_tool() {
+    let mut active = super::Active {
+        stop: None,
+        chat: std::sync::Arc::new(crate::chat::Chat::default()),
+        approval: None,
+        tools: Vec::new(),
+        partial: String::new(),
+    };
+    assert_eq!(super::live_summary(&active), "");
+    active.tools.push("读取 git status".into());
+    assert_eq!(super::live_summary(&active), "正在调用：读取 git status");
+    active
+        .partial
+        .push_str("第一行\n\n正在检查 auth.rs 边界条件\n  ");
+    assert_eq!(super::live_summary(&active), "正在检查 auth.rs 边界条件");
+}

@@ -1,31 +1,57 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Channel, invoke } from "@tauri-apps/api/core";
-import { readTurns, type Conversation } from "./ChatHistory";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ChatThreadList, readTurns, type Conversation } from "./ChatHistory";
 import { Character, characters, type CharacterId } from "./characters";
+import { PermissionButton } from "./PermissionPicker";
+import { AgentGlyph } from "./Agents";
+import { basename, extractArtifactPaths, openLocalArtifact } from "./artifacts";
+import type { ActiveChatRun, AgentProfile } from "./agentsStore";
 
-type Agent = { name: string; available: boolean };
-type Answer = { conversation: number | null; text: string; tools: string[] };
-type Approval = { id: number; title: string; input?: unknown; locations?: unknown };
-type Update = { text?: string; tool?: string; approval?: Approval };
+type AgentBin = { name: string; available: boolean };
 type Entry = { role: "user" | "assistant"; text: string; tools?: string[] };
-type Alerts = { quiet: boolean; unread: number; waiting: number; failed: boolean };
+type ChatFinishedEvent = {
+  runKey: string;
+  conversation?: number | null;
+  persona?: string;
+  title?: string;
+  text?: string;
+  tools?: string[];
+  error?: string;
+};
 
 export type ChatHandle = {
   openConversation: (c: Conversation) => Promise<void>;
-  reset: () => Promise<void>;
-  prefill: (text: string) => void;
+  openActiveRun: (run: ActiveChatRun) => Promise<void>;
+  startWithAgent: (agent: AgentProfile) => void;
+  prefill: (text: string, agentId?: string) => void;
+  reset: () => void;
 };
 
 const AGENT = "TRAE CLI";
+const LAST_REPO_KEY = "agents.lastRepo.v1";
+
+function loadLastRepo() {
+  try {
+    return localStorage.getItem(LAST_REPO_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveLastRepo(path: string) {
+  try {
+    if (path.trim()) localStorage.setItem(LAST_REPO_KEY, path.trim());
+  } catch {}
+}
 
 const icons = {
-  sidebar: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Zm6-2v18",
-  bell: "M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 21h4",
   send: "M12 20V4M5 11l7-7 7 7",
   stop: "M6 6h12v12H6z",
-  skills: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6m-3-3h6",
-  laptop: "M4 16V5h16v11M2 19h20",
+  folder: "M3 6.5A1.5 1.5 0 0 1 4.5 5h4l1.8 2H19.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11Z",
+  file: "M6 3h7l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5",
 };
+
 function Icon({ name }: { name: keyof typeof icons }) {
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -33,58 +59,75 @@ function Icon({ name }: { name: keyof typeof icons }) {
   </svg>;
 }
 
-function Message({ role, text, tools }: Entry) {
+function Message({ role, text, tools, onOpenError }: Entry & { onOpenError: (msg: string) => void }) {
+  const artifacts = role === "assistant" ? extractArtifactPaths(text) : [];
   return <article className={role}>
-    {tools?.map((tool, i) => <small key={i}>{i + 1}. {tool}</small>)}
-    {text}
+    {!!tools?.length && <details className="msg-steps">
+      <summary>执行轨迹 · {tools.length} 步</summary>
+      <ol>
+        {tools.map((tool, i) => <li key={`${i}-${tool}`}>{tool}</li>)}
+      </ol>
+    </details>}
+    <div className="msg-body">{text}</div>
+    {artifacts.length > 0 && <div className="msg-artifacts">
+      {artifacts.map(path => <button type="button" key={path} className="artifact-pill" title={path}
+        onClick={() => void openLocalArtifact(path).catch(e => onOpenError(String(e)))}>
+        <Icon name="file" />
+        <span>打开 {basename(path)}</span>
+      </button>)}
+    </div>}
   </article>;
 }
 
 export const Chat = forwardRef<ChatHandle, {
   character: CharacterId;
-  sidebarOpen: boolean;
-  alerts: Alerts;
-  onToggleSidebar: () => void;
+  agents: AgentProfile[];
+  activeRuns: ActiveChatRun[];
+  refreshKey: number;
+  contextOpen: boolean;
   onNavigate: (page: string) => void;
-  onConversationChange: (id?: number) => void;
-  onBusyChange: (busy: boolean) => void;
   onHistorySaved: () => void;
 }>(function Chat({
   character,
-  sidebarOpen,
-  alerts,
-  onToggleSidebar,
+  agents,
+  activeRuns,
+  refreshKey,
+  contextOpen,
   onNavigate,
-  onConversationChange,
-  onBusyChange,
   onHistorySaved,
 }, ref) {
   const charName = characters[character].name;
   const [checked, setChecked] = useState(false);
   const [available, setAvailable] = useState(false);
   const [conversation, setConversation] = useState<number>();
+  const [currentRunKey, setCurrentRunKey] = useState<string>();
+  const [personaId, setPersonaId] = useState("general");
+  const [repo, setRepo] = useState(() => loadLastRepo());
+  const [pickingFolder, setPickingFolder] = useState(false);
   const [readOnlyHistory, setReadOnlyHistory] = useState(false);
   const [before, setBefore] = useState(0);
   const [restoring, setRestoring] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const previousHeight = useRef(0);
   const [rows, setRows] = useState<Entry[]>([]);
   const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState("");
-  const [partial, setPartial] = useState("");
-  const [tools, setTools] = useState<string[]>([]);
-  const [approval, setApproval] = useState<Approval>();
   const [error, setError] = useState("");
-  const [resetting, setResetting] = useState(false);
   const feed = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const busy = !!pending || resetting;
+
+  const viewStateRef = useRef({ conversation, currentRunKey });
+  viewStateRef.current = { conversation, currentRunKey };
+
+  const currentAgent = agents.find(a => a.id === personaId) ?? agents[0];
+  const liveRun = activeRuns.find(r =>
+    (currentRunKey && r.runKey === currentRunKey) ||
+    (conversation != null && r.conversation === conversation)
+  );
+  const busyHere = !!liveRun || loadingOlder;
   const canSend = available && !readOnlyHistory;
 
-  useEffect(() => { onConversationChange(conversation); }, [conversation, onConversationChange]);
-  useEffect(() => { onBusyChange(busy); }, [busy, onBusyChange]);
-
   useEffect(() => {
-    void invoke<Agent[]>("agents")
+    void invoke<AgentBin[]>("agents")
       .then(list => {
         setAvailable(list.some(a => a.name === AGENT && a.available));
         setChecked(true);
@@ -96,12 +139,49 @@ export const Chat = forwardRef<ChatHandle, {
   }, []);
 
   useEffect(() => {
-    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight - previousHeight.current;
-    previousHeight.current = 0;
-  }, [partial, pending, rows, tools, approval, error]);
+    const win = getCurrentWindow();
+    const stopFinished = win.listen<ChatFinishedEvent>("chat-finished", ({ payload }) => {
+      if (!payload) return;
+      const cur = viewStateRef.current;
+      const matchesCurrent =
+        (cur.currentRunKey && payload.runKey === cur.currentRunKey) ||
+        (cur.conversation != null && payload.conversation === cur.conversation);
+      if (!matchesCurrent) return;
 
-  async function load(c: Pick<Conversation, "id" | "agent">, cursor = 0) {
-    if (!cursor && conversation === c.id) return;
+      if (payload.error) {
+        setError(payload.error);
+        setCurrentRunKey(undefined);
+        return;
+      }
+      if (payload.conversation != null) {
+        setConversation(payload.conversation);
+        setRestoring(false);
+        onHistorySaved();
+        void readTurns(payload.conversation, 0).then(turns => {
+          setRows(turns.flatMap<Entry>(t => [
+            { role: "user", text: t.question },
+            { role: "assistant", text: t.answer || "本轮已完成", tools: t.tools },
+          ]));
+          setBefore(turns.length === 20 ? turns[0].id : 0);
+        }).catch(() => {});
+      } else if (payload.text != null) {
+        setRows(old => [...old, { role: "assistant", text: payload.text || "本轮已完成", tools: payload.tools }]);
+      }
+      setCurrentRunKey(undefined);
+      requestAnimationFrame(() => input.current?.focus());
+    });
+    return () => { void stopFinished.then(off => off()); };
+  }, [onHistorySaved]);
+
+  useEffect(() => {
+    if (feed.current) {
+      feed.current.scrollTop = feed.current.scrollHeight - previousHeight.current;
+    }
+    previousHeight.current = 0;
+  }, [rows, liveRun?.partial, liveRun?.tools.length, liveRun?.approval, error]);
+
+  async function load(c: Pick<Conversation, "id" | "agent" | "persona" | "repo">, cursor = 0) {
+    if (!cursor && conversation === c.id && !currentRunKey) return;
     const turns = await readTurns(c.id, cursor);
     const entries = turns.flatMap<Entry>(t => [
       { role: "user", text: t.question },
@@ -111,185 +191,306 @@ export const Chat = forwardRef<ChatHandle, {
       previousHeight.current = feed.current?.scrollHeight ?? 0;
       setRows(old => [...entries, ...old]);
     } else {
-      await invoke("stop_chat");
       setConversation(c.id);
+      const activeForConv = activeRuns.find(r => r.conversation === c.id);
+      setCurrentRunKey(activeForConv?.runKey);
+      setPersonaId(c.persona || "general");
+      if (c.repo) setRepo(c.repo);
       setReadOnlyHistory(c.agent !== AGENT);
       setRows(entries);
-      setRestoring(true);
+      setRestoring(!activeForConv);
       setError("");
     }
     setBefore(turns.length === 20 ? turns[0].id : 0);
   }
 
-  async function earlier() {
-    if (!conversation || busy) return;
-    setResetting(true);
-    try { await load({ id: conversation, agent: readOnlyHistory ? "" : AGENT }, before); }
-    catch (e) { setError(String(e)); }
-    finally { setResetting(false); }
-  }
-
-  async function reset() {
-    if (busy) return;
-    setResetting(true);
-    try {
-      await invoke("stop_chat");
-      setRows([]);
+  async function openActiveRun(run: ActiveChatRun) {
+    setError("");
+    setPersonaId(run.persona || "general");
+    if (run.repo) setRepo(run.repo);
+    setReadOnlyHistory(false);
+    setCurrentRunKey(run.runKey);
+    if (run.conversation != null) {
+      setConversation(run.conversation);
+      const turns = await readTurns(run.conversation, 0);
+      setRows(turns.flatMap<Entry>(t => [
+        { role: "user", text: t.question },
+        { role: "assistant", text: t.answer || "本轮已完成", tools: t.tools },
+      ]));
+      setBefore(turns.length === 20 ? turns[0].id : 0);
+      setRestoring(false);
+    } else {
       setConversation(undefined);
-      setReadOnlyHistory(false);
+      setRows([]);
       setBefore(0);
       setRestoring(false);
-      if (!restoring) setDraft("");
-      setError("");
-      requestAnimationFrame(() => input.current?.focus());
-    } catch (e) { setError(String(e)); }
-    finally { setResetting(false); }
+    }
+  }
+
+  function startWithAgent(agent: AgentProfile) {
+    setConversation(undefined);
+    setCurrentRunKey(undefined);
+    setPersonaId(agent.id);
+    setReadOnlyHistory(false);
+    setRows([]);
+    setBefore(0);
+    setRestoring(false);
+    setError("");
+    requestAnimationFrame(() => input.current?.focus());
+  }
+
+  function reset() {
+    setConversation(undefined);
+    setCurrentRunKey(undefined);
+    setPersonaId("general");
+    setReadOnlyHistory(false);
+    setRows([]);
+    setBefore(0);
+    setRestoring(false);
+    setError("");
+    requestAnimationFrame(() => input.current?.focus());
+  }
+
+  function prefill(text: string, agentId?: string) {
+    setConversation(undefined);
+    setCurrentRunKey(undefined);
+    if (agentId) setPersonaId(agentId);
+    setReadOnlyHistory(false);
+    setRows([]);
+    setBefore(0);
+    setRestoring(false);
+    setError("");
+    setDraft(text);
+    requestAnimationFrame(() => input.current?.focus());
+  }
+
+  async function earlier() {
+    if (!conversation || busyHere) return;
+    setLoadingOlder(true);
+    try {
+      await load({ id: conversation, agent: readOnlyHistory ? "" : AGENT, persona: personaId, repo }, before);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoadingOlder(false);
+    }
   }
 
   useImperativeHandle(ref, () => ({
     openConversation: load,
+    openActiveRun,
+    startWithAgent,
+    prefill,
     reset,
-    prefill(text: string) {
-      setDraft(text);
-      requestAnimationFrame(() => input.current?.focus());
-    },
   }));
 
+  async function pickRepoFolder() {
+    if (pickingFolder) return;
+    setPickingFolder(true);
+    setError("");
+    try {
+      const picked = await invoke<string | null>("pick_folder", {
+        title: "选择目标本地仓库文件夹",
+        initial: repo.trim() || null,
+      });
+      if (picked) {
+        setRepo(picked);
+        saveLastRepo(picked);
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setPickingFolder(false);
+    }
+  }
+
   async function decide(allow: boolean) {
-    if (!approval) return;
-    setApproval(undefined);
-    try { await invoke("decide", { id: approval.id, allow }); }
-    catch (e) { setError(String(e)); }
+    if (!liveRun?.approval) return;
+    try {
+      await invoke("decide", { id: liveRun.approval.id, allow });
+    } catch (e) {
+      setError(String(e));
+    }
   }
 
   async function submit() {
     const text = draft.trim();
-    if (!text || busy || !canSend) return;
-    setPending(text);
+    if (!text || busyHere || !canSend) return;
+    if (currentAgent?.needsRepo && repo.trim()) saveLastRepo(repo);
+    const rk = conversation != null ? `conv-${conversation}` : `draft-${Date.now()}`;
     setDraft("");
-    setPartial("");
     setError("");
-    setTools([]);
-    let live = true;
-    const events = new Channel<Update>();
-    events.onmessage = event => {
-      if (!live) return;
-      if (event.approval) setApproval(event.approval);
-      if (event.tool) setTools(old => [...old, event.tool!]);
-      if (event.text) setPartial(previous => previous + event.text);
-    };
+    setCurrentRunKey(rk);
     try {
-      const answer = await invoke<Answer>("chat", { agent: AGENT, text, events, conversation });
-      setConversation(answer.conversation ?? undefined);
-      setRestoring(false);
-      if (answer.conversation) onHistorySaved();
-      else {
-        setBefore(0);
-        setError("本轮未能保存，下一条消息将开始新会话。");
-      }
-      setRows(old => [...old, { role: "user", text },
-        { role: "assistant", text: answer.text || "本轮已完成", tools: answer.tools }]);
+      await invoke("chat", {
+        agent: AGENT,
+        persona: currentAgent?.id ?? "general",
+        repo: currentAgent?.needsRepo ? repo.trim() : "",
+        runKey: rk,
+        conversation: conversation ?? null,
+        text,
+      });
     } catch (e) {
-      setError(String(e));
-      setRestoring(!!conversation);
+      setCurrentRunKey(undefined);
       setDraft(text);
-    } finally {
-      live = false;
-      setApproval(undefined);
-      setPending("");
-      requestAnimationFrame(() => input.current?.focus());
+      setError(String(e));
     }
   }
 
-  function suggest(text: string) {
-    setDraft(text);
-    input.current?.focus();
-  }
+  const showConversationHeader = rows.length > 0 || !!liveRun;
+  const showRepoBar = !!currentAgent?.needsRepo && !showConversationHeader && available;
+  const composerPlaceholder = readOnlyHistory
+    ? "此历史记录仅可查看，请点击新建对话…"
+    : currentAgent
+      ? `给「${currentAgent.name}」发消息…`
+      : `给${charName}发消息…`;
 
-  const hasAlert = !alerts.quiet && (alerts.waiting > 0 || alerts.unread > 0);
-  const bellTitle = hasAlert
-    ? alerts.waiting > 0
-      ? `消息中心 · ${alerts.waiting} 项待授权`
-      : `消息中心 · ${alerts.unread} 条未读消息`
-    : "消息中心";
+  return <div className="mc-view">
+    <div className={"mc-split" + (contextOpen ? "" : " sidebar-hidden")}>
+      {contextOpen && <ChatThreadList
+        agents={agents}
+        activeRuns={activeRuns}
+        current={conversation}
+        currentRunKey={liveRun?.runKey ?? currentRunKey}
+        refreshKey={refreshKey}
+        open={load}
+        openRun={openActiveRun}
+        createNew={reset}
+        removed={reset}
+      />}
 
-  return <main className="chat">
-    {!sidebarOpen && <header className="toolbar">
-      <button type="button" className="icon-btn"
-        disabled={busy}
-        aria-label="展开侧边栏"
-        title="展开侧边栏"
-        onClick={onToggleSidebar}>
-        <Icon name="sidebar" />
-      </button>
-
-      <div className="toolbar-right">
-        <button type="button" className="icon-btn bell-btn" aria-label={bellTitle} title={bellTitle}
-          onClick={() => onNavigate("inbox")}>
-          <Icon name="bell" />
-          {hasAlert && <span className={"bell-dot" + (alerts.waiting > 0 ? " urgent" : "")} aria-hidden="true" />}
-        </button>
-        <button type="button" className="new-btn" disabled={busy} onClick={() => void reset()}>
-          新建对话
-        </button>
-      </div>
-    </header>}
-
-    <div className="thread" ref={feed} role="log" aria-label="对话消息">
-      <div className="thread-inner">
-        {!pending && !rows.length && <div className="welcome">
-          <Character id={character} className="welcome-char" />
-          <h1>{available ? `你好，我是${charName}` : checked ? "未找到 TRAE CLI" : "正在检测 TRAE CLI…"}</h1>
-          {available ? <>
-            <p>今天想让我帮你做什么？</p>
-            {!draft && <div className="suggestions">
-              <button type="button" onClick={() => suggest("请用 engineer-cli 查看本机有哪些内置技能，简要介绍各自用途。")}><Icon name="skills" />查看技能</button>
-              <button type="button" onClick={() => suggest("请用 engineer-cli system status 检查本机环境，简要说明 CLI 和 Node.js 版本。")}><Icon name="laptop" />检查环境</button>
+      <div className="mc-canvas">
+        <div className="mc-topbar">
+          <div className="mc-topbar-left">
+            {currentAgent && <div className="chat-agent-bar">
+              <AgentGlyph id={currentAgent.id} avatar={currentAgent.avatar} />
+              <div className="chat-agent-meta">
+                {!showConversationHeader && agents.length > 1 ? <select
+                  className="chat-agent-select"
+                  aria-label="切换对话 Agent"
+                  value={currentAgent.id}
+                  onChange={e => setPersonaId(e.target.value)}>
+                  {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select> : <strong>{currentAgent.name}</strong>}
+                <span>{currentAgent.skills.length ? currentAgent.skills.join(" · ") : "TRAE CLI"}{currentAgent.needsRepo && repo ? ` · ${basename(repo)}` : ""}</span>
+              </div>
+              {liveRun && <span className="chat-live-pill"><i aria-hidden="true" />后台运行中</span>}
             </div>}
-          </> : checked && <p>{`请先安装并登录 TRAE CLI（traecli login），完成后重启${charName}。`}</p>}
-        </div>}
-        {!!before && <button type="button" className="earlier" disabled={busy} onClick={() => void earlier()}>查看更早消息</button>}
-        {rows.map((row, i) => <Message key={i} {...row} />)}
-        {restoring && !pending && <p className="restoreNote">
-          {readOnlyHistory ? "原会话非 TRAE CLI，当前仅可查看，请新建对话继续" : available ? "发送时将尝试恢复原会话" : "未检测到 TRAE CLI，当前仅可查看"}
-        </p>}
-        {pending && <>
-          <Message role="user" text={pending} />
-          <Message role="assistant" tools={tools} text={partial || (approval ? "等待确认" : "正在处理…")} />
-        </>}
-        {error && <p role="alert">{error}</p>}
-      </div>
-    </div>
-
-    {approval && <div className="composer-wrap"><section className="approval" role="alert">
-      <div className="approval-head">
-        <strong>TRAE CLI 请求授权</strong>
-        <span>单次确认</span>
-      </div>
-      <p>{approval.title}</p>
-      <pre>{JSON.stringify(approval.input ?? approval.locations, null, 2)}</pre>
-      <div className="bar">
-        <button type="button" className="secondary" onClick={() => void decide(false)}>拒绝</button>
-        <button type="button" className="primary" onClick={() => void decide(true)}>仅允许这次</button>
-      </div>
-    </section></div>}
-
-    <div className="composer-wrap">
-      <div className="composer">
-        <textarea ref={input} value={draft} disabled={busy || !canSend} maxLength={12000}
-          aria-label="输入问题" placeholder={readOnlyHistory ? "此历史记录仅可查看，请点击新建对话…" : `给${charName}发消息…`}
-          onChange={e => setDraft(e.target.value)} onKeyDown={e => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void submit();
-            }
-          }} />
-        <div className="bar">
-          <small>Enter 发送 · Shift + Enter 换行</small>
-          {pending ? <button type="button" className="stop" onClick={() => void invoke("stop_chat").catch(e => setError(String(e)))}><Icon name="stop" />停止</button> :
-            <button type="button" className="primary" aria-label="发送" title="发送" disabled={busy || !canSend || !draft.trim()} onClick={() => void submit()}><Icon name="send" /></button>}
+          </div>
+          <div className="mc-topbar-right">
+            {(showConversationHeader || !contextOpen) && <button type="button" className="mc-btn-secondary" onClick={reset}>新建对话</button>}
+          </div>
         </div>
+
+        <main className="chat">
+          <div className="thread" ref={feed} role="log" aria-label="对话消息">
+            <div className="thread-inner">
+              {!liveRun && !rows.length && <div className="welcome">
+                {currentAgent && currentAgent.id !== "general"
+                  ? <div className="welcome-agent-badge"><AgentGlyph id={currentAgent.id} avatar={currentAgent.avatar} /></div>
+                  : <Character id={character} className="welcome-char" />}
+                <h1>{available ? (currentAgent ? currentAgent.name : `你好，我是${charName}`) : checked ? "未找到 TRAE CLI" : "正在检测 TRAE CLI…"}</h1>
+                {available ? <>
+                  <p>{currentAgent?.description || "选择一位智能体开始协作，支持多会话后台并行执行。"}</p>
+                  {agents.length > 0 && <div className="agent-switcher" role="group" aria-label="选择对话 Agent">
+                    {agents.map(a => <button
+                      type="button"
+                      key={a.id}
+                      className="agent-pill"
+                      aria-pressed={currentAgent?.id === a.id}
+                      onClick={() => setPersonaId(a.id)}>
+                      <AgentGlyph id={a.id} avatar={a.avatar} />
+                      <span>{a.name}</span>
+                    </button>)}
+                    <button type="button" className="agent-pill manage" onClick={() => onNavigate("agents")}>
+                      管理团队
+                    </button>
+                  </div>}
+                </> : checked && <p>{`请先安装并登录 TRAE CLI（traecli login），完成后重启${charName}。`}</p>}
+              </div>}
+
+              {!!before && <button type="button" className="earlier" disabled={busyHere} onClick={() => void earlier()}>查看更早消息</button>}
+              {rows.map((row, i) => <Message key={i} {...row} onOpenError={setError} />)}
+              {restoring && !liveRun && <p className="restoreNote">
+                {readOnlyHistory ? "原会话非 TRAE CLI，当前仅可查看，请新建对话继续" : available ? "发送时将尝试恢复原会话" : "未检测到 TRAE CLI，当前仅可查看"}
+              </p>}
+              {liveRun && <>
+                <Message role="user" text={liveRun.question} onOpenError={setError} />
+                <article className="assistant is-streaming">
+                  {liveRun.tools.length > 0 && <div className="live-steps">
+                    <div className="live-steps-head">
+                      <span>执行轨迹</span>
+                      <small>{liveRun.tools.length} 步</small>
+                    </div>
+                    <ol>
+                      {liveRun.tools.map((step, i) => <li key={`${i}-${step}`} className={i === liveRun.tools.length - 1 ? "is-live" : undefined}>
+                        <span className="step-idx">{i + 1}</span>
+                        <span>{step}</span>
+                      </li>)}
+                    </ol>
+                  </div>}
+                  <div className="msg-body">{liveRun.partial || (liveRun.approval ? "等待你确认工具权限…" : `${currentAgent?.name ?? "Agent"} 正在处理中…`)}</div>
+                </article>
+              </>}
+              {error && <p role="alert">{error}</p>}
+            </div>
+          </div>
+
+          {liveRun?.approval && <div className="composer-wrap"><section className="approval" role="alert">
+            <div className="approval-head">
+              <strong>{currentAgent?.name ?? "TRAE CLI"} 请求授权</strong>
+              <span>单次确认</span>
+            </div>
+            <p>{liveRun.approval.title}</p>
+            <pre>{JSON.stringify(liveRun.approval.input ?? liveRun.approval.locations, null, 2)}</pre>
+            <div className="bar">
+              <button type="button" className="secondary" onClick={() => void decide(false)}>拒绝</button>
+              <button type="button" className="primary" onClick={() => void decide(true)}>仅允许这次</button>
+            </div>
+          </section></div>}
+
+          <div className="composer-wrap">
+            {showRepoBar && <div className="repo-bar">
+              <span className="repo-bar-label">目标仓库</span>
+              <input
+                type="text"
+                value={repo}
+                placeholder="选择或粘贴本地 Git 仓库路径（选填）"
+                onChange={e => setRepo(e.target.value)}
+              />
+              <button type="button" className="secondary repo-pick-btn" disabled={pickingFolder} onClick={() => void pickRepoFolder()}>
+                <Icon name="folder" />
+                <span>{pickingFolder ? "选择中…" : "选择文件夹"}</span>
+              </button>
+            </div>}
+
+            <div className="composer">
+              <textarea ref={input} value={draft} disabled={busyHere || !canSend} maxLength={12000}
+                aria-label="输入问题" placeholder={composerPlaceholder}
+                onChange={e => setDraft(e.target.value)} onKeyDown={e => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }} />
+              <div className="bar">
+                <div className="composer-meta">
+                  <PermissionButton direction="up" disabled={busyHere} />
+                  <small>Enter 发送 · Shift + Enter 换行</small>
+                </div>
+                {liveRun ? <button type="button" className="stop"
+                  onClick={() => void invoke("stop_chat", { runKey: liveRun.runKey }).catch(e => setError(String(e)))}>
+                  <Icon name="stop" />停止
+                </button> :
+                  <button type="button" className="primary" aria-label="发送" title="发送"
+                    disabled={busyHere || !canSend || !draft.trim()} onClick={() => void submit()}>
+                    <Icon name="send" />
+                  </button>}
+              </div>
+            </div>
+          </div>
+        </main>
       </div>
     </div>
-  </main>;
+  </div>;
 });

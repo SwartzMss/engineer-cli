@@ -107,6 +107,7 @@ pub(super) fn create_once(
         name: name.trim().to_owned(),
         kind: "ai".into(),
         content: content.trim().to_owned(),
+        persona: "general".into(),
         schedule: "once".into(),
         minutes: 15,
         time: "09:00".into(),

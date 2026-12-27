@@ -1,32 +1,36 @@
-/* Shared design tokens for all Engineer Assistant windows (aligned with Stitch DESIGN.md) */
+/* Multica / Linear Light design tokens for Engineer Assistant */
 :root {
-  --primary: #087765;
-  --primary-hover: #097766;
-  --primary-container: #e6f4f1;
+  --primary: #18181b;
+  --primary-hover: #27272a;
+  --primary-container: #f4f4f5;
   --on-primary: #ffffff;
-  --on-primary-container: #00382e;
+  --on-primary-container: #18181b;
 
-  --surface: #f2f7f6;
+  --surface: #f7f8fa;
   --surface-card: #ffffff;
-  --surface-muted: #f7fbfa;
+  --surface-muted: #f4f5f7;
 
-  --on-surface: #152e40;
-  --on-surface-strong: #173949;
-  --on-surface-variant: #536b76;
+  --on-surface: #111827;
+  --on-surface-strong: #374151;
+  --on-surface-variant: #6b7280;
 
-  --outline: #bfd3ce;
-  --outline-variant: #dce9e6;
+  --outline: #d1d5db;
+  --outline-variant: #e5e7eb;
 
-  --warning: #9a5308;
-  --warning-container: #fff3dc;
-  --error: #a6362b;
-  --error-container: #fdece9;
+  --info: #2563eb;
+  --info-container: #eff6ff;
+  --success: #15803d;
+  --success-container: #ecfdf5;
+  --warning: #b45309;
+  --warning-container: #fffbeb;
+  --error: #dc2626;
+  --error-container: #fef2f2;
 
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
   --radius-xl: 12px;
 
-  --font-sans: "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-sans: "Segoe UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, "Segoe UI", monospace;
 }

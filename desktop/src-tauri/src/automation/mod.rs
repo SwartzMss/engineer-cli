@@ -22,6 +22,24 @@ struct Active {
     stop: Option<oneshot::Sender<()>>,
     chat: Arc<chat::Chat>,
     approval: Option<Value>,
+    tools: Vec<String>,
+    partial: String,
+}
+
+fn live_summary(active: &Active) -> String {
+    if let Some(line) = active
+        .partial
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+    {
+        return line.chars().take(120).collect();
+    }
+    if let Some(tool) = active.tools.last() {
+        return format!("正在调用：{tool}");
+    }
+    String::new()
 }
 pub(crate) struct Inner {
     pub db: Connection,
@@ -55,6 +73,8 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_default();
     store::init(&mut db, &legacy, now())?;
     chat::history::init(&db)?;
+    crate::agents::init(&db)?;
+    crate::knowledge::init(&db)?;
     app.manage(Engine {
         inner: Mutex::new(Inner {
             db,
@@ -187,11 +207,16 @@ pub fn automation_action(
             let mut items = store::runs_feed(db).db()?;
             for item in &mut items {
                 if let Some(run_id) = item["id"].as_i64() {
-                    item["hasApproval"] = json!(inner
-                        .active
-                        .get(&run_id)
-                        .and_then(|a| a.approval.as_ref())
-                        .is_some());
+                    if let Some(active) = inner.active.get(&run_id) {
+                        item["hasApproval"] = json!(active.approval.is_some());
+                        item["toolCount"] = json!(active.tools.len());
+                        let summary = live_summary(active);
+                        if !summary.is_empty() {
+                            item["liveSummary"] = json!(summary);
+                        }
+                    } else {
+                        item["hasApproval"] = json!(false);
+                    }
                 }
             }
             return Ok(json!(items));
@@ -226,7 +251,16 @@ pub fn automation_action(
                     },
                 )
                 .map_err(|_| "执行记录已删除或过期")?;
-            data["approval"] = json!(inner.active.get(&id).and_then(|a| a.approval.as_ref()));
+            if let Some(active) = inner.active.get(&id) {
+                data["approval"] = json!(active.approval);
+                data["tools"] = json!(active.tools);
+                if data["result"].as_str().unwrap_or("").is_empty() && !active.partial.is_empty() {
+                    data["result"] = json!(active.partial);
+                }
+            } else {
+                data["approval"] = Value::Null;
+                data["tools"] = json!([]);
+            }
             return Ok(data);
         }
         "stop" => {
@@ -285,6 +319,8 @@ fn launch(app: &AppHandle, manual: Option<i64>) -> Result<bool, String> {
             stop: Some(tx),
             chat: chat.clone(),
             approval: None,
+            tools: Vec::new(),
+            partial: String::new(),
         },
     );
     drop(inner);
@@ -374,15 +410,59 @@ async fn execute(
         }
         "ai" => {
             let dir = app.state::<Engine>().workspace.clone();
+            let (profile, docs) = {
+                let engine = app.state::<Engine>();
+                let inner = engine.inner.lock().unwrap();
+                let prof = crate::agents::get(&inner.db, &spec.persona);
+                let attached = crate::knowledge::get_many(&inner.db, &prof.docs);
+                (prof, attached)
+            };
+            let global_perm = app
+                .state::<crate::settings::Preferences>()
+                .current_permission();
+            let permission = crate::agents::resolve_permission(&profile, &global_perm).to_owned();
+            let prompt = crate::agents::build_prompt(&profile, &docs, None, &spec.content);
             let emit = |event: Value| {
                 if let Some(request) = event.get("approval") {
                     approval(app, job, request.clone())?;
+                }
+                if let Some(tool) = event.get("tool").and_then(Value::as_str) {
+                    {
+                        let engine = app.state::<Engine>();
+                        let mut inner = engine.inner.lock().unwrap();
+                        if let Some(active) = inner.active.get_mut(&job.run) {
+                            if active.tools.len() < 100 {
+                                active.tools.push(tool.to_owned());
+                            }
+                        }
+                    }
+                    let _ = app.emit_to(
+                        "main",
+                        "run-stream",
+                        json!({ "run": job.run, "tool": tool }),
+                    );
+                }
+                if let Some(chunk) = event.get("text").and_then(Value::as_str) {
+                    {
+                        let engine = app.state::<Engine>();
+                        let mut inner = engine.inner.lock().unwrap();
+                        if let Some(active) = inner.active.get_mut(&job.run) {
+                            if active.partial.len() + chunk.len() <= 200_000 {
+                                active.partial.push_str(chunk);
+                            }
+                        }
+                    }
+                    let _ = app.emit_to(
+                        "main",
+                        "run-stream",
+                        json!({ "run": job.run, "text": chunk }),
+                    );
                 }
                 Ok(())
             };
             timeout(
                 Duration::from_secs(900),
-                chat::scheduled(chat, &dir, &spec.content, &emit),
+                chat::scheduled(chat, &permission, &dir, &prompt, &emit),
             )
             .await
             .map_err(|_| "等待授权或执行超过 15 分钟")??

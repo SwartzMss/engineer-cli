@@ -6,16 +6,19 @@ use tauri::{
     AppHandle, Emitter, Manager, WindowEvent,
 };
 
+mod agents;
 mod automation;
 mod chat;
 mod cli;
 mod inbox;
+mod knowledge;
 mod settings;
 
 fn valid_page(page: &str) -> Result<(), String> {
     match page {
-        "chat" | "workbench" | "inbox" | "automation" | "settings" | "general" | "wardrobe"
-        | "skills" | "preferences" | "capabilities" | "notifications" | "about" => Ok(()),
+        "chat" | "agents" | "knowledge" | "workbench" | "inbox" | "automation" | "settings"
+        | "general" | "wardrobe" | "skills" | "preferences" | "capabilities" | "notifications"
+        | "about" => Ok(()),
         name if name
             .strip_prefix("run-")
             .is_some_and(|n| n.parse::<u64>().is_ok()) =>
@@ -112,7 +115,10 @@ fn main() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(chat::Chat::default())
         .invoke_handler(tauri::generate_handler![
+            agents::agents_action,
+            knowledge::knowledge_action,
             chat::agents,
+            chat::active_chats,
             chat::decide,
             chat::chat,
             chat::history::chat_history,
@@ -128,6 +134,7 @@ fn main() {
             cli::cli_preferences,
             cli::cli_personality_html,
             cli::open_local_artifact,
+            cli::pick_folder,
             show_status,
             context_menu,
             automation::monitor_ready,
@@ -142,10 +149,11 @@ fn main() {
             let toggle =
                 MenuItem::with_id(app, "toggle", format!("显示{name}"), true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
-                .text("chat", "AI 对话")
-                .text("workbench", "能力中心")
-                .text("automation", "任务中心")
-                .text("inbox", "消息中心")
+                .text("chat", "对话")
+                .text("agents", "团队")
+                .text("knowledge", "知识库")
+                .text("automation", "自动化")
+                .text("inbox", "收件箱")
                 .separator()
                 .item(&toggle)
                 .text("settings", "设置")
@@ -182,9 +190,8 @@ fn main() {
                     }
                 })
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    page @ ("chat" | "workbench" | "automation" | "inbox" | "settings") => {
-                        open(app, page)
-                    }
+                    page @ ("chat" | "agents" | "knowledge" | "automation" | "inbox"
+                    | "settings") => open(app, page),
                     "toggle" => {
                         if let Some(pet) = app.get_webview_window("pet") {
                             if let Err(e) = pet.is_visible().and_then(|v| set_visible(app, !v)) {
@@ -202,10 +209,6 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
-                window.state::<chat::Chat>().cancel();
-                let _ = window.emit_to("pet", "thinking", false);
-            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "pet" {
                     api.prevent_close();
@@ -232,6 +235,8 @@ mod tests {
         assert!(windows.iter().any(|w| w["label"] == "pet"));
         for page in [
             "chat",
+            "agents",
+            "knowledge",
             "workbench",
             "inbox",
             "automation",

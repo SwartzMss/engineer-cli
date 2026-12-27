@@ -1,12 +1,18 @@
 use chrono::{Datelike, Local, NaiveTime, TimeZone};
 use serde::{Deserialize, Serialize};
 
+fn default_persona() -> String {
+    "general".into()
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Spec {
     pub name: String,
     pub kind: String,
     pub content: String,
+    #[serde(default = "default_persona")]
+    pub persona: String,
     pub schedule: String,
     pub minutes: i64,
     pub time: String,
@@ -26,6 +32,7 @@ impl Spec {
             .into(),
             kind: "cli".into(),
             content: topic.into(),
+            persona: default_persona(),
             schedule: "interval".into(),
             minutes: 15,
             time: "09:00".into(),
