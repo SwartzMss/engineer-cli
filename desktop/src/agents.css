@@ -475,6 +475,118 @@
   font: 12px/1.65 var(--font-mono);
 }
 
+/* Searchable TRAE CLI Skill Picker inside Agent Form */
+.ag-skill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ag-skill-hint {
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+.ag-skill-picker {
+  border: 1px solid var(--outline-variant);
+  border-radius: 10px;
+  background: var(--surface-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.mc-field .ag-skill-search {
+  border: 0;
+  border-bottom: 1px solid var(--outline-variant);
+  border-radius: 0;
+  padding: 8px 11px;
+  font-size: 12.5px;
+  background: #fafbfc;
+}
+.mc-field .ag-skill-search:focus {
+  box-shadow: none;
+  background: var(--surface-card);
+}
+.ag-skill-list {
+  max-height: 196px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mc-view .ag-skill-opt {
+  width: 100%;
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: normal;
+}
+.mc-view .ag-skill-opt:hover:enabled {
+  background: var(--surface-muted);
+}
+.mc-view .ag-skill-opt.is-selected {
+  background: #f3f4f6;
+}
+.ag-skill-check {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  border-radius: 4px;
+  border: 1.5px solid #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: #ffffff;
+}
+.ag-skill-check.is-checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+.ag-skill-check svg { width: 10px; height: 10px; }
+.ag-skill-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ag-skill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ag-skill-top code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.ag-skill-src {
+  font-size: 10.5px;
+  color: var(--on-surface-variant);
+  flex: none;
+}
+.ag-skill-meta small {
+  font-size: 11.5px;
+  color: var(--on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-skill-empty {
+  padding: 16px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+
 @media (max-width: 600px) {
   .ag-grid, .ag-skill-grid, .ag-form-row { grid-template-columns: 1fr; }
 }

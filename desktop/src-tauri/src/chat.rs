@@ -584,12 +584,20 @@ pub async fn chat(
     agent: String,
     persona: Option<String>,
     repo: Option<String>,
+    files: Option<Vec<String>>,
     run_key: String,
     text: String,
 ) -> Result<Value, String> {
     check(&window)?;
-    if text.trim().is_empty() || text.chars().count() > 12000 {
-        return Err("请输入 1 至 12000 个字符".into());
+    let attached_files: Vec<String> = files
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty() && s.chars().count() <= 512)
+        .take(12)
+        .collect();
+    if (text.trim().is_empty() && attached_files.is_empty()) || text.chars().count() > 12000 {
+        return Err("请输入内容或附加本地文件（最多 12000 个字符）".into());
     }
     if run_key.trim().is_empty() || run_key.len() > 80 {
         return Err("无效的会话标识".into());
@@ -612,18 +620,53 @@ pub async fn chat(
     };
     let global_perm = prefs.current_permission();
     let effective_perm = crate::agents::resolve_permission(&profile, &global_perm).to_owned();
-    let prompt_to_send = if conversation.is_none() {
-        crate::agents::build_prompt(&profile, &docs, Some(&repo_dir), &text)
+    let user_body = if text.trim().is_empty() {
+        "请查看并分析我附加的本地文件。".to_owned()
     } else {
         text.clone()
     };
-    let title: String = text
+    let display_question = if attached_files.is_empty() {
+        user_body.clone()
+    } else {
+        let names: Vec<String> = attached_files
+            .iter()
+            .map(|p| {
+                Path::new(p)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(p)
+                    .to_owned()
+            })
+            .collect();
+        if text.trim().is_empty() {
+            format!("[附件] {}", names.join("、"))
+        } else {
+            format!("[附件] {}\n{}", names.join("、"), text.trim())
+        }
+    };
+    let turn_payload = if attached_files.is_empty() {
+        user_body.clone()
+    } else {
+        let list = attached_files
+            .iter()
+            .map(|p| format!("- {p}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!("[附加本地文件/目录]\n{list}\n\n{user_body}")
+    };
+    let prompt_to_send = if conversation.is_none() {
+        crate::agents::build_prompt(&profile, &docs, Some(&repo_dir), &turn_payload)
+    } else {
+        turn_payload
+    };
+    let title: String = display_question
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
         .take(32)
         .collect();
+    let text = display_question;
     let dir = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("无法定位本机工作目录")?)
         .join("EngineerAssistant/workspace");
     let token = Arc::new(());
@@ -699,6 +742,35 @@ pub async fn chat(
                     "approval": v.get("approval"),
                 }),
             );
+            if v.get("approval").is_some_and(|a| !a.is_null()) {
+                let main_focused = app_handle
+                    .get_webview_window("main")
+                    .and_then(|w| w.is_focused().ok())
+                    .unwrap_or(false);
+                if !main_focused {
+                    let quiet = {
+                        let eng = app_handle.state::<crate::automation::Engine>();
+                        let inner = eng.inner.lock().unwrap();
+                        crate::inbox::alert_state(&inner.db)
+                            .map(|a| a["quiet"] == true)
+                            .unwrap_or(false)
+                    };
+                    if !quiet {
+                        let msg: String = format!("{} 等待确认工具权限", profile.name)
+                            .chars()
+                            .take(24)
+                            .collect();
+                        let page = conversation
+                            .map(|id| format!("chat-{id}"))
+                            .unwrap_or_else(|| "chat".into());
+                        let _ = app_handle.emit_to(
+                            "pet",
+                            "notice",
+                            json!({ "text": msg, "level": "urgent", "page": page }),
+                        );
+                    }
+                }
+            }
             Ok(())
         };
 
@@ -845,14 +917,17 @@ pub async fn chat(
                     .and_then(|w| w.is_focused().ok())
                     .unwrap_or(false);
                 if !quiet && !main_focused {
-                    let notice_text: String = format!("{} 已回复", profile.name)
+                    let notice_text: String = format!("{} 已回复：{}", profile.name, title)
                         .chars()
                         .take(24)
                         .collect();
+                    let page = final_conv
+                        .map(|id| format!("chat-{id}"))
+                        .unwrap_or_else(|| "chat".into());
                     let _ = app_handle.emit_to(
                         "pet",
                         "notice",
-                        json!({ "text": notice_text, "level": "info" }),
+                        json!({ "text": notice_text, "level": "info", "page": page }),
                     );
                 }
             }
@@ -868,6 +943,31 @@ pub async fn chat(
                     }),
                 );
                 let _ = app_handle.emit_to("main", "chats-changed", ());
+                let quiet = {
+                    let eng = app_handle.state::<crate::automation::Engine>();
+                    let inner = eng.inner.lock().unwrap();
+                    crate::inbox::alert_state(&inner.db)
+                        .map(|a| a["quiet"] == true)
+                        .unwrap_or(false)
+                };
+                let main_focused = app_handle
+                    .get_webview_window("main")
+                    .and_then(|w| w.is_focused().ok())
+                    .unwrap_or(false);
+                if !quiet && !main_focused {
+                    let notice_text: String = format!("{} 回复失败", profile.name)
+                        .chars()
+                        .take(24)
+                        .collect();
+                    let page = conversation
+                        .map(|id| format!("chat-{id}"))
+                        .unwrap_or_else(|| "chat".into());
+                    let _ = app_handle.emit_to(
+                        "pet",
+                        "notice",
+                        json!({ "text": notice_text, "level": "warn", "page": page }),
+                    );
+                }
             }
         }
     });

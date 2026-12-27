@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { PlusIcon } from "./ChatHistory";
+import { AgentGlyph } from "./AgentGlyph";
 import { PERMISSION_OPTIONS, permissionHint, usePermissionMode } from "./PermissionPicker";
 import {
   AGENT_PERMISSIONS,
@@ -12,23 +13,22 @@ import {
   type AgentAvatar,
   type AgentPermission,
   type AgentProfile,
-  type KnowledgeDoc,
 } from "./agentsStore";
 
 export type TeamSection = "all" | "custom" | "skills" | "memory" | "runtime";
 
 type PreferenceItem = { id: string; text: string };
 type PreferencesPayload = { preferences: PreferenceItem[] };
-type SkillItem = { name: string; description?: string; status: string; path?: string };
-type SkillsPayload = { targetDirectory?: string; skills: SkillItem[] };
+type DetectedSkill = {
+  name: string;
+  description: string;
+  source: string;
+  path: string;
+  system: boolean;
+};
+type DetectedSkillsPayload = { roots: string[]; skills: DetectedSkill[] };
 type RuntimeInfo = { version: string; nodeVersion: string; platform: string; architecture: string };
 type AgentBin = { name: string; available: boolean };
-
-const SKILL_STATUS: Record<string, string> = {
-  installed: "已安装",
-  "not-installed": "未安装",
-  conflict: "目录冲突",
-};
 
 const PREFERENCE_STARTERS = [
   "默认使用简洁中文回答，代码评审先指出高优先级真实问题",
@@ -72,22 +72,7 @@ function TerminalIcon() {
   </svg>;
 }
 
-export function AgentGlyph({ id, avatar }: { id: string; avatar: AgentAvatar }) {
-  const glyph = id === "code-reviewer"
-    ? <path d="M6.5 6.5 3 10l3.5 3.5M13.5 6.5 17 10l-3.5 3.5M11.2 4.5l-2.4 11" />
-    : id === "ppt-designer"
-      ? <><rect x="2.5" y="3.5" width="15" height="10.5" rx="2" /><path d="M10 14v3M6.5 17h7M6 7.5h4.5M6 10.5h8" /></>
-      : id === "dev-wrapped"
-        ? <path d="M3.5 16.5h13M5.5 13V9.5M10 13V6M14.5 13V4.5" />
-        : id === "general"
-          ? <><rect x="3.5" y="5" width="13" height="10" rx="2.5" /><path d="M7.5 10h.01M12.5 10h.01M10 2.5V5" /></>
-          : <path d="M10 2.8 11.8 7.8 17 10l-5.2 2.2L10 17.2l-1.8-5L3 10l5.2-2.2L10 2.8Z" />;
-  return <span className={"ag-avatar tone-" + avatar} aria-hidden="true">
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-      {glyph}
-    </svg>
-  </span>;
-}
+export { AgentGlyph } from "./AgentGlyph";
 
 type DraftAgent = {
   id?: string;
@@ -119,7 +104,6 @@ export function Agents({
   section,
   onSectionChange,
   agents,
-  docs,
   activeRuns,
   contextOpen,
   onAgentsChanged,
@@ -128,7 +112,6 @@ export function Agents({
   section: TeamSection;
   onSectionChange: (s: TeamSection) => void;
   agents: AgentProfile[];
-  docs: KnowledgeDoc[];
   activeRuns: ActiveChatRun[];
   contextOpen: boolean;
   onAgentsChanged: () => Promise<void>;
@@ -136,14 +119,15 @@ export function Agents({
 }) {
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [draft, setDraft] = useState<DraftAgent>({ ...emptyDraft });
+  const [agentSkillQuery, setAgentSkillQuery] = useState("");
   const [deletingAgent, setDeletingAgent] = useState<AgentProfile | null>(null);
 
-  // Skills resource state
-  const [skillsData, setSkillsData] = useState<SkillsPayload | null>(null);
-  const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
-  const [skillDoc, setSkillDoc] = useState<{ name: string; content: string; loading: boolean } | null>(null);
-  const [skillBusy, setSkillBusy] = useState<string | null>(null);
-  const [uninstallingSkill, setUninstallingSkill] = useState<string | null>(null);
+  // Auto-detected TRAE CLI skills state
+  const [skillsData, setSkillsData] = useState<DetectedSkillsPayload | null>(null);
+  const [skillsLoading, setSkillsLoading] = useState(false);
+  const [skillQuery, setSkillQuery] = useState("");
+  const [selectedSkill, setSelectedSkill] = useState<DetectedSkill | null>(null);
+  const [skillDoc, setSkillDoc] = useState<{ content: string; loading: boolean } | null>(null);
 
   // Preferences resource state
   const [prefs, setPrefs] = useState<PreferenceItem[] | null>(null);
@@ -163,11 +147,14 @@ export function Agents({
   const [notice, setNotice] = useState("");
 
   const loadSkills = useCallback(async () => {
+    setSkillsLoading(true);
     try {
-      const data = await invoke<SkillsPayload>("settings_info", { topic: "skills" });
+      const data = await invoke<DetectedSkillsPayload>("detect_trae_skills");
       setSkillsData(data);
     } catch (e) {
       if (section === "skills") setError(String(e));
+    } finally {
+      setSkillsLoading(false);
     }
   }, [section]);
 
@@ -201,10 +188,10 @@ export function Agents({
   useEffect(() => {
     if (!selectedSkill) { setSkillDoc(null); return; }
     let live = true;
-    setSkillDoc({ name: selectedSkill, content: "", loading: true });
-    void invoke<{ name: string; content: string }>("cli_skill_action", { action: "show", name: selectedSkill })
-      .then(data => { if (live) setSkillDoc({ name: selectedSkill, content: data.content || "（暂无文档）", loading: false }); })
-      .catch(e => { if (live) setSkillDoc({ name: selectedSkill, content: `读取失败：${String(e)}`, loading: false }); });
+    setSkillDoc({ content: "", loading: true });
+    void invoke<{ content: string }>("read_trae_skill_doc", { path: selectedSkill.path })
+      .then(data => { if (live) setSkillDoc({ content: data.content || "（暂无文档）", loading: false }); })
+      .catch(e => { if (live) setSkillDoc({ content: `读取失败：${String(e)}`, loading: false }); });
     return () => { live = false; };
   }, [selectedSkill]);
 
@@ -212,12 +199,14 @@ export function Agents({
     onSectionChange("all");
     setEditingId("new");
     setDraft({ ...emptyDraft });
+    setAgentSkillQuery("");
     setError("");
     setNotice("");
   }
 
   function openEditAgent(agent: AgentProfile) {
     setEditingId(agent.id);
+    setAgentSkillQuery("");
     setDraft({ ...agent, skills: [...agent.skills], docs: [...(agent.docs ?? [])] });
     setError("");
     setNotice("");
@@ -277,21 +266,6 @@ export function Agents({
     finally { setSaving(false); }
   }
 
-  async function runSkillAction(action: "install" | "update" | "uninstall", name?: string) {
-    if (skillBusy) return;
-    setSkillBusy(name ? `${action}:${name}` : `${action}:all`);
-    setError("");
-    setNotice("");
-    try {
-      await invoke("cli_skill_action", { action, name: name ?? null });
-      setUninstallingSkill(null);
-      await loadSkills();
-      const label = action === "install" ? "安装" : action === "update" ? "更新" : "卸载";
-      setNotice(name ? `已完成 ${name} 的${label}` : `已完成全部技能${label}`);
-    } catch (e) { setError(String(e)); }
-    finally { setSkillBusy(null); }
-  }
-
   async function addPreference() {
     const text = newPref.trim();
     if (!text || saving) return;
@@ -332,10 +306,15 @@ export function Agents({
     finally { setSaving(false); }
   }
 
-  const skills = skillsData?.skills ?? [];
-  const skillNames = skills.length > 0 ? skills.map(s => s.name) : ["engineer-cli", "code-review", "pptx", "dev-wrapped"];
-  const installedCount = skills.filter(s => s.status === "installed").length;
-  const notInstalledCount = skills.filter(s => s.status === "not-installed").length;
+  const detectedSkills = skillsData?.skills ?? [];
+  const sq = skillQuery.trim().toLowerCase();
+  const filteredSkills = detectedSkills.filter(s =>
+    !sq || s.name.toLowerCase().includes(sq) || s.description.toLowerCase().includes(sq) || s.source.toLowerCase().includes(sq),
+  );
+  const asq = agentSkillQuery.trim().toLowerCase();
+  const pickableSkills = detectedSkills.filter(s =>
+    !asq || s.name.toLowerCase().includes(asq) || s.description.toLowerCase().includes(asq),
+  );
   const customAgents = agents.filter(a => !a.builtin);
   const shownAgents = section === "custom" ? customAgents : agents;
   const activeAgent = editingId && editingId !== "new" ? agents.find(a => a.id === editingId) ?? null : null;
@@ -370,10 +349,10 @@ export function Agents({
 
           <div className="mc-list-group">资源</div>
           <button type="button" className={"mc-nav-row" + (section === "skills" ? " is-active" : "")}
-            onClick={() => { onSectionChange("skills"); setEditingId(null); }}>
+            onClick={() => { onSectionChange("skills"); setEditingId(null); setSelectedSkill(null); }}>
             <SkillIcon />
             <span className="mc-row-label">Skills</span>
-            <span className="mc-row-count">{skills.length || "—"}</span>
+            <span className="mc-row-count">{skillsData ? detectedSkills.length : "…"}</span>
           </button>
           <button type="button" className={"mc-nav-row" + (section === "memory" ? " is-active" : "")}
             onClick={() => { onSectionChange("memory"); setEditingId(null); }}>
@@ -428,54 +407,79 @@ export function Agents({
 
                 <label className="mc-field">
                   <span>角色提示词（System Prompt）</span>
-                  <textarea rows={6} maxLength={6000}
-                    placeholder="定义这位 Agent 的职责、输出规范，以及优先使用的 engineer-cli 能力…"
+                  <textarea rows={5} maxLength={6000}
+                    placeholder="定义这位 Agent 的职责、风格与输出规范…"
                     value={draft.instructions} onChange={e => setDraft(old => ({ ...old, instructions: e.target.value }))} />
                 </label>
 
                 <div className="mc-field">
-                  <span className="mc-field-label">挂载 CLI 技能</span>
-                  <div className="mc-chips">
-                    {skillNames.map(name => {
-                      const selected = draft.skills.includes(name);
-                      return <button type="button" key={name} className="mc-chip-toggle mono" aria-pressed={selected}
-                        onClick={() => setDraft(old => ({
-                          ...old,
-                          skills: selected ? old.skills.filter(s => s !== name) : [...old.skills, name],
-                        }))}>{name}</button>;
-                    })}
+                  <div className="ag-skill-head">
+                    <span className="mc-field-label">优先使用的 TRAE CLI Skills（选填 · {draft.skills.length}/12）</span>
+                    {draft.skills.length > 0 && <button type="button" className="mc-btn-ghost"
+                      onClick={() => setDraft(old => ({ ...old, skills: [] }))}>清空</button>}
+                  </div>
+                  {draft.skills.length > 0 ? <div className="mc-chips">
+                    {draft.skills.map(name => <button
+                      type="button"
+                      key={name}
+                      className="mc-chip-toggle mono"
+                      aria-pressed={true}
+                      title="点击移除该技能"
+                      onClick={() => setDraft(old => ({ ...old, skills: old.skills.filter(s => s !== name) }))}>
+                      <span>{name}</span>
+                      <span aria-hidden="true" style={{ opacity: 0.75, marginLeft: 2 }}>×</span>
+                    </button>)}
+                  </div> : <span className="ag-skill-hint">未指定时，默认可使用本机 TRAE CLI 全部已安装的技能</span>}
+
+                  <div className="ag-skill-picker">
+                    <input
+                      type="search"
+                      className="ag-skill-search"
+                      placeholder={`搜索本机检测到的 ${detectedSkills.length} 个 TRAE CLI 技能（如 lark / tavily / wiki）…`}
+                      value={agentSkillQuery}
+                      onChange={e => setAgentSkillQuery(e.target.value)}
+                    />
+                    <div className="ag-skill-list">
+                      {!pickableSkills.length ? <div className="ag-skill-empty">
+                        {agentSkillQuery ? "未找到匹配的本机技能" : "暂未检测到本机 TRAE CLI 技能"}
+                      </div> : pickableSkills.map(skill => {
+                        const checked = draft.skills.includes(skill.name);
+                        const maxed = !checked && draft.skills.length >= 12;
+                        return <button
+                          type="button"
+                          key={`${skill.source}:${skill.name}`}
+                          className={"ag-skill-opt" + (checked ? " is-selected" : "")}
+                          disabled={maxed}
+                          onClick={() => setDraft(old => ({
+                            ...old,
+                            skills: checked
+                              ? old.skills.filter(s => s !== skill.name)
+                              : [...old.skills, skill.name],
+                          }))}>
+                          <span className={"ag-skill-check" + (checked ? " is-checked" : "")} aria-hidden="true">
+                            {checked && <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M2.5 6.2 5 8.6 9.5 3.6" />
+                            </svg>}
+                          </span>
+                          <div className="ag-skill-meta">
+                            <div className="ag-skill-top">
+                              <code>{skill.name}</code>
+                              <span className="ag-skill-src">{skill.source}</span>
+                            </div>
+                            {skill.description && <small>{skill.description}</small>}
+                          </div>
+                        </button>;
+                      })}
+                    </div>
                   </div>
                 </div>
 
-                <div className="mc-field">
-                  <span className="mc-field-label">关联知识库文档</span>
-                  {docs.length > 0 ? <div className="mc-chips">
-                    {docs.map(doc => {
-                      const selected = draft.docs.includes(doc.id);
-                      return <button type="button" key={doc.id} className="mc-chip-toggle" aria-pressed={selected}
-                        onClick={() => setDraft(old => ({
-                          ...old,
-                          docs: selected ? old.docs.filter(id => id !== doc.id) : [...old.docs, doc.id],
-                        }))}>{doc.title}</button>;
-                    })}
-                  </div> : <span style={{ fontSize: 12, color: "var(--on-surface-variant)" }}>暂无知识文档，可在左侧「知识库」新建后挂载</span>}
-                </div>
-
-                <div className="mc-form-row">
-                  <label className="mc-field">
-                    <span>默认执行权限</span>
-                    <select value={draft.permission} onChange={e => setDraft(old => ({ ...old, permission: e.target.value as AgentPermission }))}>
-                      {AGENT_PERMISSIONS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-                    </select>
-                  </label>
-                  <div className="mc-field">
-                    <span className="mc-field-label">仓库目录选择器</span>
-                    <button type="button" className="mc-toggle-box" aria-pressed={draft.needsRepo}
-                      onClick={() => setDraft(old => ({ ...old, needsRepo: !old.needsRepo }))}>
-                      {draft.needsRepo ? "对话时显示选文件夹栏" : "不需要仓库路径"}
-                    </button>
-                  </div>
-                </div>
+                <label className="mc-field">
+                  <span>默认执行权限</span>
+                  <select value={draft.permission} onChange={e => setDraft(old => ({ ...old, permission: e.target.value as AgentPermission }))}>
+                    {AGENT_PERMISSIONS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
+                </label>
 
                 <div className="mc-detail-actions" style={{ justifyContent: "flex-end", paddingTop: 4 }}>
                   <button type="button" className="mc-btn-secondary" onClick={() => setEditingId(null)}>取消</button>
@@ -502,8 +506,9 @@ export function Agents({
                       <div className="mc-roster-info">
                         <strong>{agent.name}</strong>
                         <span>
-                          {agent.skills.length ? agent.skills.join(" · ") : "TRAE CLI"}
-                          {agent.docs?.length ? ` · ${agent.docs.length} 篇知识` : ""}
+                          {agent.skills.length
+                            ? (agent.skills.length <= 3 ? agent.skills.join(" · ") : `${agent.skills.slice(0, 2).join(" · ")} 等 ${agent.skills.length} 个技能`)
+                            : (agent.role || "默认可用全部 TRAE CLI 技能")}
                           {agent.permission !== "inherit" ? ` · ${agentPermissionLabel(agent.permission)}` : ""}
                         </span>
                       </div>
@@ -525,46 +530,52 @@ export function Agents({
             <div className="mc-topbar-left">
               {selectedSkill ? <>
                 <button type="button" className="mc-btn-ghost" onClick={() => setSelectedSkill(null)}>返回 Skills</button>
-                <h2 style={{ fontFamily: "var(--font-mono)" }}>{selectedSkill}</h2>
+                <h2 style={{ fontFamily: "var(--font-mono)" }}>{selectedSkill.name}</h2>
               </> : <>
                 <SkillIcon />
-                <h2>Skills · 已安装 {installedCount}/{skills.length}</h2>
+                <h2>TRAE CLI 已安装 Skills · {detectedSkills.length}</h2>
               </>}
             </div>
             <div className="mc-topbar-right">
-              {!selectedSkill && <>
-                {notInstalledCount > 0 && <button type="button" className="mc-btn-primary" disabled={!!skillBusy}
-                  onClick={() => void runSkillAction("install")}>全部安装</button>}
-                {installedCount > 0 && <button type="button" className="mc-btn-secondary" disabled={!!skillBusy}
-                  onClick={() => void runSkillAction("update")}>全部更新</button>}
-              </>}
+              {!selectedSkill && (
+                <button type="button" className="mc-btn-secondary" disabled={skillsLoading}
+                  onClick={() => void loadSkills()}>刷新检测</button>
+              )}
             </div>
           </div>
           {error && <div className="mc-banner error" role="alert">{error}</div>}
-          {notice && <div className="mc-banner info" role="status">{notice}</div>}
           <div className="mc-detail-pane">
             <div className="mc-detail-inner">
-              {selectedSkill ? <pre className="mc-pre">{skillDoc?.loading ? "正在读取 SKILL.md…" : (skillDoc?.content || "")}</pre> : <div className="mc-roster-list">
-                {skills.map(skill => <div key={skill.name} className="mc-roster-row" onClick={() => setSelectedSkill(skill.name)}>
-                  <div className="mc-roster-left">
-                    <div className="mc-roster-info">
-                      <strong style={{ fontFamily: "var(--font-mono)" }}>{skill.name}</strong>
-                      <span>{skill.status === "conflict" && skill.path ? `冲突：${skill.path}` : (skill.description || "CLI 扩展技能")}</span>
+              {selectedSkill ? <>
+                <p style={{ margin: 0, fontSize: 12, color: "var(--on-surface-variant)", fontFamily: "var(--font-mono)" }}>
+                  {selectedSkill.source} · {selectedSkill.path}
+                </p>
+                <pre className="mc-pre">{skillDoc?.loading ? "正在读取 SKILL.md…" : (skillDoc?.content || "")}</pre>
+              </> : <>
+                <input
+                  className="mc-search"
+                  type="search"
+                  placeholder="搜索本机 TRAE CLI 已安装的技能名称或说明…"
+                  value={skillQuery}
+                  onChange={e => setSkillQuery(e.target.value)}
+                />
+                {!filteredSkills.length ? <div className="mc-empty">
+                  <p>{skillQuery ? "未找到匹配的技能" : "暂未在 TRAE CLI 技能目录检测到已安装的 Skill"}</p>
+                </div> : <div className="mc-roster-list">
+                  {filteredSkills.map(skill => <div key={`${skill.source}:${skill.name}`} className="mc-roster-row"
+                    onClick={() => setSelectedSkill(skill)}>
+                    <div className="mc-roster-left">
+                      <div className="mc-roster-info">
+                        <strong style={{ fontFamily: "var(--font-mono)" }}>{skill.name}</strong>
+                        <span>{skill.description || skill.path}</span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="mc-roster-right" onClick={e => e.stopPropagation()}>
-                    <span className="mc-pill" data-status={skill.status}>{SKILL_STATUS[skill.status] ?? skill.status}</span>
-                    {skill.status === "not-installed" && <button type="button" className="mc-btn-primary" disabled={!!skillBusy}
-                      onClick={() => void runSkillAction("install", skill.name)}>安装</button>}
-                    {skill.status === "installed" && <>
-                      <button type="button" className="mc-btn-secondary" disabled={!!skillBusy}
-                        onClick={() => void runSkillAction("update", skill.name)}>更新</button>
-                      <button type="button" className="mc-btn-ghost danger" disabled={!!skillBusy}
-                        onClick={() => setUninstallingSkill(skill.name)}>卸载</button>
-                    </>}
-                  </div>
-                </div>)}
-              </div>}
+                    <div className="mc-roster-right">
+                      <span className={"mc-pill" + (skill.system ? "" : " success")}>{skill.source}</span>
+                    </div>
+                  </div>)}
+                </div>}
+              </>}
             </div>
           </div>
         </>}
@@ -694,20 +705,6 @@ export function Agents({
         <div className="confirm-actions">
           <button type="button" className="confirm-cancel" disabled={saving} onClick={() => setDeletingPref(null)}>取消</button>
           <button type="button" className="confirm-delete" disabled={saving} onClick={() => void confirmRemovePreference()}>删除</button>
-        </div>
-      </div>
-    </div>}
-
-    {uninstallingSkill && <div className="confirm-backdrop" onClick={() => !skillBusy && setUninstallingSkill(null)}>
-      <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="del-skill-title" onClick={e => e.stopPropagation()}>
-        <div className="confirm-head">
-          <h2 id="del-skill-title">要卸载这项技能吗？</h2>
-          <button type="button" className="confirm-close" disabled={!!skillBusy} aria-label="关闭" onClick={() => setUninstallingSkill(null)}><CloseIcon /></button>
-        </div>
-        <p className="confirm-desc">{`将从当前 TRAE 技能目录移除「${uninstallingSkill}」，后续可随时重新安装。`}</p>
-        <div className="confirm-actions">
-          <button type="button" className="confirm-cancel" disabled={!!skillBusy} onClick={() => setUninstallingSkill(null)}>取消</button>
-          <button type="button" className="confirm-delete" disabled={!!skillBusy} onClick={() => void runSkillAction("uninstall", uninstallingSkill)}>卸载</button>
         </div>
       </div>
     </div>}

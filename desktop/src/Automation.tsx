@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PlusIcon } from "./ChatHistory";
+import { AgentGlyph } from "./AgentGlyph";
 import { basename, extractArtifactPaths, openLocalArtifact } from "./artifacts";
 import type { AgentProfile } from "./agentsStore";
 import "./automation.css";
 
-const kinds = { reminder: "提醒", ai: "AI Agent" };
 const queries = { runtime: "本机环境", skills: "TRAE 技能状态", updates: "CLI 自动更新记录" };
 const schedules = { interval: "按间隔", daily: "每天", workdays: "工作日", weekly: "每周" };
 const policies = {
@@ -27,7 +27,7 @@ const statuses = {
 type StatusKey = keyof typeof statuses;
 type Spec = {
   name: string;
-  kind: keyof typeof kinds | "cli";
+  kind: "reminder" | "ai" | "cli";
   content: string;
   persona?: string;
   schedule: keyof typeof schedules;
@@ -81,6 +81,15 @@ const empty: Spec = {
 };
 const days = Array.from("一二三四五六日");
 const filters = ["全部", "已启用", "已暂停"];
+const RUNBOOK_PLACEHOLDER = `# 目标
+你希望智能体完成什么？
+
+# 上下文
+这是给谁的？有什么约束？
+
+# 步骤
+1. ...
+2. ...`;
 
 function command<T>(action: string, id = 0, input?: unknown) {
   return invoke<T>("automation_action", { action, id, input });
@@ -147,19 +156,35 @@ function FileIcon() {
     <path d="M9.5 2.5v3h3" />
   </svg>;
 }
+function AutopilotBadgeIcon() {
+  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14.8 9a5.8 5.8 0 1 1-1.6-4" />
+    <path d="M14.8 3.2v2.8H12" />
+    <path d="M9.6 6.2 7.5 9.4h2.6L8.4 12.4" />
+  </svg>;
+}
+function CheckCircleIcon({ checked }: { checked: boolean }) {
+  return checked ? <span className="auto-radio-dot is-checked" aria-hidden="true">
+    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2.6 6.3 5 8.6 9.4 3.6" />
+    </svg>
+  </span> : <span className="auto-radio-dot" aria-hidden="true" />;
+}
 
-function Editor({
+function AutomationStudioModal({
   task,
   agents,
-  save,
-  cancel,
   busy,
+  error,
+  onSave,
+  onClose,
 }: {
   task?: Task;
   agents: AgentProfile[];
-  save: (s: Spec) => void;
-  cancel: () => void;
   busy: boolean;
+  error: string;
+  onSave: (s: Spec) => void;
+  onClose: () => void;
 }) {
   const [s, set] = useState<Spec>(() => ({
     ...empty,
@@ -168,8 +193,30 @@ function Editor({
   }));
   const [unit, setUnit] = useState<IntervalUnit>(() => splitInterval(task?.spec.minutes ?? empty.minutes).unit);
   const [intervalVal, setIntervalVal] = useState<number>(() => splitInterval(task?.spec.minutes ?? empty.minutes).value);
+  const [lastFixedSchedule, setLastFixedSchedule] = useState<"daily" | "workdays" | "weekly">(
+    task && task.spec.schedule !== "interval" ? task.spec.schedule : "daily",
+  );
   const update = (patch: Partial<Spec>) => set(old => ({ ...old, ...patch }));
   const issues = s.kind === "cli" && s.content !== "runtime";
+  const selectedAgent = agents.find(a => a.id === (s.persona || "general")) ?? agents[0];
+  const isFixed = s.schedule !== "interval";
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !busy) onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
+
+  function switchScheduleMode(mode: "fixed" | "interval") {
+    if (mode === "interval") {
+      if (s.schedule !== "interval") setLastFixedSchedule(s.schedule);
+      update({ schedule: "interval", minutes: Math.max(1, Math.round(intervalVal || 15)) * UNIT_FACTOR[unit] });
+    } else {
+      update({ schedule: lastFixedSchedule });
+    }
+  }
 
   function changeUnit(next: IntervalUnit) {
     const clamped = Math.max(1, Math.min(UNIT_MAX[next], intervalVal || 1));
@@ -177,105 +224,236 @@ function Editor({
     setIntervalVal(clamped);
     update({ minutes: clamped * UNIT_FACTOR[next] });
   }
+
   function changeIntervalVal(raw: number) {
     const val = Number.isFinite(raw) ? raw : 0;
     setIntervalVal(val);
     update({ minutes: Math.round(val) * UNIT_FACTOR[unit] });
   }
 
-  return <form className="mc-form" onSubmit={e => {
-    e.preventDefault();
-    save({
-      ...s,
-      persona: s.kind === "ai" ? (s.persona || "general") : "general",
-      minutes: s.schedule === "interval" ? Math.round(intervalVal) * UNIT_FACTOR[unit] : empty.minutes,
-      time: s.schedule === "interval" ? empty.time : s.time,
-      name: s.name.trim(),
-      content: s.content.trim(),
-    });
-  }}>
-    <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-      {s.kind !== "cli" && <div className="mc-seg" role="group" aria-label="自动化类型" style={{ alignSelf: "flex-start" }}>
-        {(Object.keys(kinds) as (keyof typeof kinds)[]).map(k =>
-          <button type="button" key={k} aria-pressed={s.kind === k}
-            onClick={() => s.kind !== k && update({ kind: k, content: "", notify: "always" })}>
-            {kinds[k]}
-          </button>)}
-      </div>}
+  const canSubmit = !busy && s.name.trim().length > 0 && (s.kind === "cli" || s.content.trim().length > 0);
 
-      <div className="mc-form-row">
-        <label className="mc-field">
-          <span>名称</span>
-          <input required maxLength={60} placeholder="例如：每周五研发复盘" value={s.name} onChange={e => update({ name: e.target.value })} />
-        </label>
-        {s.kind === "ai" && agents.length > 0 && <label className="mc-field">
-          <span>执行 Agent</span>
-          <select value={s.persona || "general"} onChange={e => update({ persona: e.target.value })}>
-            {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-        </label>}
+  return <div className="auto-studio-backdrop" onClick={() => !busy && onClose()}>
+    <form
+      className="auto-studio-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auto-studio-heading"
+      onClick={e => e.stopPropagation()}
+      onSubmit={e => {
+        e.preventDefault();
+        if (!canSubmit) return;
+        onSave({
+          ...s,
+          persona: s.kind === "ai" ? (s.persona || "general") : "general",
+          minutes: s.schedule === "interval" ? Math.round(intervalVal) * UNIT_FACTOR[unit] : empty.minutes,
+          time: s.schedule === "interval" ? empty.time : s.time,
+          name: s.name.trim(),
+          content: s.content.trim(),
+        });
+      }}>
+      {/* Header */}
+      <div className="auto-studio-head">
+        <div className="auto-studio-crumb">
+          <span className="auto-studio-badge"><AutopilotBadgeIcon /></span>
+          <strong id="auto-studio-heading">{task ? "编辑自动化" : "新建自动化"}</strong>
+          <span className="auto-studio-sep">·</span>
+          <span className="auto-studio-sub">定时触发的智能体与桌面提醒工作流</span>
+        </div>
+        <button type="button" className="confirm-close" disabled={busy} aria-label="关闭" onClick={onClose}>
+          <CloseIcon />
+        </button>
       </div>
 
-      {s.kind === "cli" ? <p className="auto-hint">检查项：{queries[s.content as keyof typeof queries]}</p> :
-        <label className="mc-field">
-          <span>{s.kind === "ai" ? "Runbook / 任务指令" : "提醒内容"}</span>
-          <textarea rows={5} required maxLength={s.kind === "ai" ? 12000 : 2000} value={s.content}
-            placeholder={s.kind === "ai" ? "描述交给选定 Agent 按周期执行的指令，完成后自动推送至收件箱…" : "例如：起身活动一下，喝杯水"}
-            onChange={e => update({ content: e.target.value })} />
-        </label>}
+      {error && <div className="mc-banner error" style={{ margin: "10px 20px 0" }} role="alert">{error}</div>}
 
-      <div className="mc-form-row">
-        <label className="mc-field">
-          <span>执行周期</span>
-          <select value={s.schedule} onChange={e => update({ schedule: e.target.value as Spec["schedule"] })}>
-            {Object.entries(schedules).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </label>
-        {s.schedule === "weekly" && <label className="mc-field">
-          <span>星期</span>
-          <select value={s.weekday} onChange={e => update({ weekday: Number(e.target.value) })}>
-            {days.map((d, i) => <option value={i + 1} key={i}>周{d}</option>)}
-          </select>
-        </label>}
-        {s.schedule === "interval" ? <label className="mc-field">
-          <span>间隔</span>
-          <div className="aIntervalRow">
-            <input type="number" min={1} max={UNIT_MAX[unit]} required value={intervalVal || ""}
-              onChange={e => changeIntervalVal(Number(e.target.value))} />
-            <select aria-label="间隔单位" value={unit} onChange={e => changeUnit(e.target.value as IntervalUnit)}>
-              <option value="minute">分钟</option>
-              <option value="hour">小时</option>
-              <option value="day">天</option>
-            </select>
+      {/* Two-column Studio Body */}
+      <div className="auto-studio-body">
+        {/* Left: Title + Runbook Editor */}
+        <div className="auto-studio-main">
+          <input
+            autoFocus
+            required
+            maxLength={60}
+            className="auto-studio-title"
+            aria-label="自动化名称"
+            placeholder="自动化名称"
+            disabled={busy}
+            value={s.name}
+            onChange={e => update({ name: e.target.value })}
+          />
+
+          <div className="auto-studio-label-row">
+            <strong>{s.kind === "ai" ? "运行指令" : s.kind === "reminder" ? "提醒内容" : "巡检项"}</strong>
+            <span>
+              {s.kind === "ai"
+                ? "智能体每次运行时读取"
+                : s.kind === "reminder"
+                  ? "到点后自动推送至收件箱与桌宠"
+                  : "内置定时巡检任务，可调整周期与通知策略"}
+            </span>
           </div>
-        </label> : <label className="mc-field">
-          <span>本地时间</span>
-          <input type="time" required value={s.time} onChange={e => update({ time: e.target.value })} />
-        </label>}
+
+          {s.kind === "cli" ? (
+            <div className="auto-studio-readonly">
+              <strong>{queries[s.content as keyof typeof queries] ?? s.content}</strong>
+              <p>该任务由系统内置提供，会在设定的时间自动执行对应检查，并在满足通知条件时汇报到收件箱。</p>
+            </div>
+          ) : (
+            <textarea
+              required
+              disabled={busy}
+              className="auto-studio-editor"
+              maxLength={s.kind === "ai" ? 12000 : 2000}
+              placeholder={s.kind === "ai" ? RUNBOOK_PLACEHOLDER : "输入到点提醒文案，例如：已经专注一小时了，起身喝杯水并整理下一步计划。"}
+              value={s.content}
+              onChange={e => update({ content: e.target.value })}
+            />
+          )}
+        </div>
+
+        {/* Right: Configuration Rail */}
+        <div className="auto-studio-rail">
+          {s.kind !== "cli" && <div className="auto-rail-group">
+            <span className="auto-rail-label">输出模式</span>
+            <div className="auto-radio-stack" role="radiogroup" aria-label="自动化类型">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={s.kind === "ai"}
+                disabled={busy}
+                className={"auto-radio-card" + (s.kind === "ai" ? " is-selected" : "")}
+                onClick={() => s.kind !== "ai" && update({ kind: "ai", notify: "always" })}>
+                <CheckCircleIcon checked={s.kind === "ai"} />
+                <div>
+                  <strong>AI 智能体</strong>
+                  <small>定时唤醒智能体执行指令并输出报告</small>
+                </div>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={s.kind === "reminder"}
+                disabled={busy}
+                className={"auto-radio-card" + (s.kind === "reminder" ? " is-selected" : "")}
+                onClick={() => s.kind !== "reminder" && update({ kind: "reminder", notify: "always" })}>
+                <CheckCircleIcon checked={s.kind === "reminder"} />
+                <div>
+                  <strong>桌面提醒</strong>
+                  <small>仅推送轻柔提醒，不调用 AI 模型</small>
+                </div>
+              </button>
+            </div>
+          </div>}
+
+          {s.kind === "ai" && agents.length > 0 && <div className="auto-rail-group">
+            <label className="auto-rail-label" htmlFor="auto-agent-select">
+              执行者 <em>*</em>
+            </label>
+            <div className="auto-agent-select-wrap">
+              {selectedAgent && <AgentGlyph id={selectedAgent.id} avatar={selectedAgent.avatar} size="sm" />}
+              <select
+                id="auto-agent-select"
+                disabled={busy}
+                value={s.persona || "general"}
+                onChange={e => update({ persona: e.target.value })}>
+                {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+          </div>}
+
+          <div className="auto-rail-group">
+            <span className="auto-rail-label">时间表</span>
+            <div className="mc-seg" role="group" aria-label="调度模式">
+              <button type="button" disabled={busy} aria-pressed={isFixed} onClick={() => switchScheduleMode("fixed")}>定点</button>
+              <button type="button" disabled={busy} aria-pressed={!isFixed} onClick={() => switchScheduleMode("interval")}>按间隔</button>
+            </div>
+
+            {isFixed ? <div className="auto-schedule-box">
+              <div className="auto-freq-pills" role="group" aria-label="重复频率">
+                {(["daily", "workdays", "weekly"] as const).map(key => <button
+                  type="button"
+                  key={key}
+                  disabled={busy}
+                  aria-pressed={s.schedule === key}
+                  onClick={() => { setLastFixedSchedule(key); update({ schedule: key }); }}>
+                  {schedules[key]}
+                </button>)}
+              </div>
+
+              {s.schedule === "weekly" && <div className="auto-weekdays" role="group" aria-label="选择星期">
+                {days.map((d, i) => <button
+                  type="button"
+                  key={d}
+                  disabled={busy}
+                  aria-pressed={s.weekday === i + 1}
+                  onClick={() => update({ weekday: i + 1 })}>
+                  {d}
+                </button>)}
+              </div>}
+
+              <label className="auto-sub-field">
+                <span>本地时间</span>
+                <input type="time" required disabled={busy} value={s.time} onChange={e => update({ time: e.target.value })} />
+              </label>
+            </div> : <div className="auto-schedule-box">
+              <div className="aIntervalRow">
+                <input
+                  type="number"
+                  min={1}
+                  max={UNIT_MAX[unit]}
+                  required
+                  disabled={busy}
+                  aria-label="间隔数值"
+                  value={intervalVal || ""}
+                  onChange={e => changeIntervalVal(Number(e.target.value))}
+                />
+                <div className="mc-seg inline" role="group" aria-label="间隔单位">
+                  {([["minute", "分钟"], ["hour", "小时"], ["day", "天"]] as const).map(([u, label]) => (
+                    <button type="button" key={u} disabled={busy} aria-pressed={unit === u} onClick={() => changeUnit(u)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>}
+          </div>
+
+          <div className="auto-rail-group">
+            {s.kind !== "reminder" && <label className="auto-sub-field">
+              <span>通知条件</span>
+              <select disabled={busy} value={s.notify} onChange={e => update({ notify: e.target.value as Spec["notify"] })}>
+                {Object.entries(policies).filter(([k]) => k !== "issues" || issues).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </label>}
+            <label className="auto-sub-field">
+              <span>错过计划时</span>
+              <select disabled={busy} value={String(s.catchUp)} onChange={e => update({ catchUp: e.target.value === "true" })}>
+                <option value="false">跳过，等下次执行</option>
+                <option value="true">恢复后补执行一次</option>
+              </select>
+            </label>
+          </div>
+        </div>
       </div>
 
-      <div className="mc-form-row">
-        {s.kind !== "reminder" && <label className="mc-field">
-          <span>通知条件</span>
-          <select value={s.notify} onChange={e => update({ notify: e.target.value as Spec["notify"] })}>
-            {Object.entries(policies).filter(([k]) => k !== "issues" || issues).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </label>}
-        <label className="mc-field">
-          <span>错过计划时</span>
-          <select value={String(s.catchUp)} onChange={e => update({ catchUp: e.target.value === "true" })}>
-            <option value="false">跳过，等下次执行</option>
-            <option value="true">恢复后补执行一次</option>
-          </select>
-        </label>
+      {/* Footer */}
+      <div className="auto-studio-foot">
+        <span className="auto-studio-foot-note">
+          <AutopilotBadgeIcon />
+          <span>{task && !task.due ? "保存修改后保持当前暂停状态，可随时开启。" : "保存后会自动运行，直到暂停。"}</span>
+        </span>
+        <div className="auto-studio-foot-actions">
+          <button type="button" className="mc-btn-secondary" disabled={busy} onClick={onClose}>取消</button>
+          <button type="submit" className="auto-studio-submit" disabled={!canSubmit}>
+            {busy ? "保存中…" : task ? "保存修改" : "创建自动化"}
+          </button>
+        </div>
       </div>
-
-      <div className="mc-detail-actions" style={{ justifyContent: "flex-end", paddingTop: 4 }}>
-        <button type="button" className="mc-btn-secondary" onClick={cancel}>取消</button>
-        <button type="submit" className="mc-btn-primary">{task ? "保存修改" : "创建并启用"}</button>
-      </div>
-    </fieldset>
-  </form>;
+    </form>
+  </div>;
 }
 
 export function Automation({
@@ -291,8 +469,8 @@ export function Automation({
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState(0);
-  const [selectedTaskId, setSelectedTaskId] = useState<number | "new" | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+  const [modalMode, setModalMode] = useState<null | "new" | Task>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [detail, setDetail] = useState<Run>();
@@ -312,7 +490,7 @@ export function Automation({
     lastTarget.current = target.name;
     if (/^run-\d+$/.test(target.name)) {
       const rid = Number(target.name.slice(4));
-      setEditing(false);
+      setModalMode(null);
       setSelectedRunId(rid);
       void command<Run>("detail", rid).then(data => {
         setDetail(data);
@@ -346,7 +524,7 @@ export function Automation({
       setTasks(list);
       if (selectedTaskId === null && list.length > 0) {
         setSelectedTaskId(list[0].id);
-      } else if (typeof selectedTaskId === "number" && !list.some(t => t.id === selectedTaskId)) {
+      } else if (selectedTaskId !== null && !list.some(t => t.id === selectedTaskId)) {
         setSelectedTaskId(list[0]?.id ?? null);
       }
     }).catch(e => { if (live) setError(String(e)); });
@@ -354,7 +532,7 @@ export function Automation({
   }, [refresh]);
 
   useEffect(() => {
-    if (typeof selectedTaskId !== "number") {
+    if (selectedTaskId === null) {
       setRuns([]);
       return;
     }
@@ -392,13 +570,13 @@ export function Automation({
     try {
       const res = await command<number | null>(action, id, input);
       if (action === "save") {
-        setEditing(false);
+        setModalMode(null);
         if (typeof res === "number" && res > 0) setSelectedTaskId(res);
         setNotice("自动化规则已保存");
       }
       if (action === "delete") {
         setDeleting(null);
-        setEditing(false);
+        setModalMode(null);
         setSelectedTaskId(null);
         setNotice("已删除自动化规则");
       }
@@ -408,12 +586,12 @@ export function Automation({
   }
 
   function personaName(persona?: string) {
-    return agents.find(a => a.id === (persona || "general"))?.name ?? "通用助手";
+    return agents.find(a => a.id === (persona || "general"))?.name ?? "Mika";
   }
 
   const activeCount = tasks.filter(t => t.due !== null).length;
   const visibleTasks = tasks.filter(t => !filter || (filter === 1) === (t.due !== null));
-  const selectedTask = typeof selectedTaskId === "number" ? tasks.find(t => t.id === selectedTaskId) ?? null : null;
+  const selectedTask = selectedTaskId !== null ? tasks.find(t => t.id === selectedTaskId) ?? null : null;
   const activeRun = detail && detail.id === selectedRunId ? detail : undefined;
   const activeOutput = activeRun ? (activeRun.finished == null ? (streamText || activeRun.result) : activeRun.result) : "";
   const activeTools = activeRun ? (activeRun.finished == null ? streamTools : (activeRun.tools ?? [])) : [];
@@ -427,7 +605,7 @@ export function Automation({
           <h1>自动化</h1>
           <div className="mc-pane-head-actions">
             <button type="button" className="mc-icon-btn" title="新建自动化" aria-label="新建自动化"
-              onClick={() => { setSelectedTaskId("new"); setEditing(true); setError(""); setNotice(""); }}>
+              onClick={() => { setError(""); setNotice(""); setModalMode("new"); }}>
               <PlusIcon />
             </button>
           </div>
@@ -440,21 +618,13 @@ export function Automation({
           </div>
         </div>
         <div className="mc-list-scroll">
-          {selectedTaskId === "new" && <button type="button" className="mc-row is-active">
-            <div className="mc-row-top">
-              <span className="mc-row-title">新建定时自动化</span>
-              <span className="mc-pill info">编辑中</span>
-            </div>
-            <span className="mc-row-sub">在右侧配置执行智能体与周期</span>
-          </button>}
-
           {visibleTasks.map(t => {
             const running = t.status === "running" || t.status === "waiting";
             const dotCls = t.status === "waiting" ? "waiting" : t.status === "running" ? "running" : t.due ? "ready" : "";
             return <div
               key={t.id}
               className={"mc-row" + (selectedTaskId === t.id ? " is-active" : "")}
-              onClick={() => { setSelectedTaskId(t.id); setEditing(false); setError(""); }}>
+              onClick={() => { setSelectedTaskId(t.id); setError(""); }}>
               <div className="mc-row-top">
                 <div className="mc-row-title-wrap">
                   <span className={"mc-dot " + dotCls} />
@@ -478,7 +648,7 @@ export function Automation({
             </div>;
           })}
 
-          {!visibleTasks.length && selectedTaskId !== "new" && <div className="mc-empty">
+          {!visibleTasks.length && <div className="mc-empty">
             <p>暂无定时自动化</p>
           </div>}
         </div>
@@ -486,46 +656,29 @@ export function Automation({
 
       {/* Column 3: Main Canvas */}
       <div className="mc-canvas">
-        <div className="mc-topbar">
+        {selectedTask && <div className="mc-topbar">
           <div className="mc-topbar-left">
-            <h2>{selectedTaskId === "new" ? "新建定时自动化" : editing && selectedTask ? `编辑 · ${selectedTask.spec.name}` : selectedTask?.spec.name || "自动化"}</h2>
+            <h2>{selectedTask.spec.name}</h2>
           </div>
           <div className="mc-topbar-right">
-            {selectedTask && !editing && selectedTaskId !== "new" && <>
-              {(selectedTask.status === "running" || selectedTask.status === "waiting") && selectedTask.run ? (
-                <button type="button" className="mc-btn-danger" disabled={busy} onClick={() => void act("stop", selectedTask.run!)}>停止</button>
-              ) : (
-                <button type="button" className="mc-btn-primary" disabled={busy} onClick={() => void act("run", selectedTask.id)}>立即执行</button>
-              )}
-              <button type="button" className="mc-btn-secondary" disabled={selectedTask.status === "running" || selectedTask.status === "waiting"}
-                onClick={() => setEditing(true)}>编辑</button>
-              {!selectedTask.builtin && <button type="button" className="mc-btn-ghost danger"
-                disabled={selectedTask.status === "running" || selectedTask.status === "waiting"}
-                onClick={() => setDeleting(selectedTask)}>删除</button>}
-            </>}
-            {!selectedTask && selectedTaskId !== "new" && (
-              <button type="button" className="mc-btn-primary" onClick={() => { setSelectedTaskId("new"); setEditing(true); }}>新建自动化</button>
+            {(selectedTask.status === "running" || selectedTask.status === "waiting") && selectedTask.run ? (
+              <button type="button" className="mc-btn-danger" disabled={busy} onClick={() => void act("stop", selectedTask.run!)}>停止</button>
+            ) : (
+              <button type="button" className="mc-btn-primary" disabled={busy} onClick={() => void act("run", selectedTask.id)}>立即执行</button>
             )}
+            <button type="button" className="mc-btn-secondary" disabled={selectedTask.status === "running" || selectedTask.status === "waiting"}
+              onClick={() => { setError(""); setNotice(""); setModalMode(selectedTask); }}>编辑</button>
+            {!selectedTask.builtin && <button type="button" className="mc-btn-ghost danger"
+              disabled={selectedTask.status === "running" || selectedTask.status === "waiting"}
+              onClick={() => setDeleting(selectedTask)}>删除</button>}
           </div>
-        </div>
+        </div>}
 
-        {error && <div className="mc-banner error" role="alert">{error}</div>}
+        {error && !modalMode && <div className="mc-banner error" role="alert">{error}</div>}
         {notice && <div className="mc-banner info" role="status">{notice}</div>}
 
         <div className="mc-detail-pane">
-          {selectedTaskId === "new" || (editing && selectedTask) ? <div className="mc-detail-inner">
-            <Editor
-              key={selectedTask?.id ?? "new"}
-              task={selectedTaskId === "new" ? undefined : selectedTask ?? undefined}
-              agents={agents}
-              busy={busy}
-              cancel={() => {
-                setEditing(false);
-                if (selectedTaskId === "new") setSelectedTaskId(tasks[0]?.id ?? null);
-              }}
-              save={s => void act("save", selectedTaskId === "new" ? 0 : (selectedTask?.id ?? 0), s)}
-            />
-          </div> : selectedTask ? <div className="mc-detail-inner">
+          {selectedTask ? <div className="mc-detail-inner">
             <p className="auto-hint">
               {selectedTask.spec.kind === "ai" ? `负责智能体：${personaName(selectedTask.spec.persona)}` : selectedTask.builtin ? "内置定时巡检" : "定时提醒"}
               {" · "}{frequency(selectedTask.spec)}
@@ -533,7 +686,7 @@ export function Automation({
             </p>
 
             <div className="auto-runbook">
-              <span className="mc-field-label">{selectedTask.spec.kind === "cli" ? "检查项" : "Runbook 内容"}</span>
+              <span className="mc-field-label">{selectedTask.spec.kind === "cli" ? "检查项" : "运行指令"}</span>
               <p>{selectedTask.spec.kind === "cli" ? queries[selectedTask.spec.content as keyof typeof queries] : selectedTask.spec.content}</p>
             </div>
 
@@ -604,11 +757,21 @@ export function Automation({
             </div>
           </div> : <div className="mc-empty">
             <p>选择左侧自动化规则查看详情与执行历史</p>
-            <button type="button" className="mc-btn-primary" onClick={() => { setSelectedTaskId("new"); setEditing(true); }}>新建自动化</button>
+            <button type="button" className="mc-btn-primary" onClick={() => { setError(""); setNotice(""); setModalMode("new"); }}>新建自动化</button>
           </div>}
         </div>
       </div>
     </div>
+
+    {modalMode && <AutomationStudioModal
+      key={modalMode === "new" ? "new" : modalMode.id}
+      task={modalMode === "new" ? undefined : modalMode}
+      agents={agents}
+      busy={busy}
+      error={error}
+      onClose={() => { setModalMode(null); setError(""); }}
+      onSave={s => void act("save", modalMode === "new" ? 0 : modalMode.id, s)}
+    />}
 
     {deleting && <div className="confirm-backdrop" onClick={() => !busy && setDeleting(null)}>
       <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="del-auto-title" onClick={e => e.stopPropagation()}>

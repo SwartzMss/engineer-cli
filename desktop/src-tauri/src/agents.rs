@@ -27,12 +27,12 @@ fn builtin_profiles() -> Vec<AgentProfile> {
     vec![
         AgentProfile {
             id: "general".into(),
-            name: "通用助手".into(),
-            role: "日常问答与工程排查".into(),
+            name: "Mika".into(),
+            role: "默认主助手 · 全能工程协作".into(),
             avatar: "teal".into(),
-            description: "默认协作伙伴，适合日常技术问答、环境检查与通用工程任务。".into(),
-            instructions: String::new(),
-            skills: vec!["engineer-cli".into()],
+            description: "你的默认个人 AI 助手，负责日常问答、工程排查、方案拆解，也可协调其他 CLI 智能体完成任务。".into(),
+            instructions: "你是 Mika，用户的默认个人 AI 工程助手。请用清晰、直接、务实的风格协助处理日常技术问答、方案拆解、代码排查与 engineer-cli 相关任务；遇到复杂需求时主动给出分步思路与可执行建议，并善用关联知识库和本机工具。".into(),
+            skills: vec![],
             docs: vec![],
             permission: "inherit".into(),
             needs_repo: false,
@@ -111,7 +111,8 @@ pub(crate) fn init(db: &Connection) -> rusqlite::Result<()> {
             [],
         )?;
     }
-    for agent in builtin_profiles() {
+    let defaults = builtin_profiles();
+    for agent in &defaults {
         db.execute(
             "INSERT OR IGNORE INTO agents(id,name,role,avatar,description,instructions,skills,docs,permission,needs_repo,builtin,updated)
              VALUES(?,?,?,?,?,?,?,?,?,?,1,?)",
@@ -128,6 +129,16 @@ pub(crate) fn init(db: &Connection) -> rusqlite::Result<()> {
                 agent.needs_repo,
                 agent.updated,
             ],
+        )?;
+    }
+    if let Some(mika) = defaults.first() {
+        db.execute(
+            "UPDATE agents SET name=?, role=?, description=?, instructions=?, skills='[]' WHERE id='general' AND name='通用助手' AND instructions=''",
+            params![mika.name, mika.role, mika.description, mika.instructions],
+        )?;
+        db.execute(
+            "UPDATE agents SET skills='[]' WHERE id='general' AND name='Mika' AND skills='[\"engineer-cli\"]'",
+            [],
         )?;
     }
     Ok(())
@@ -190,8 +201,11 @@ pub(crate) fn build_prompt(
     if !instr.is_empty() {
         header.push(format!("[角色设定 · {}]\n{}", agent.name, instr));
     }
-    if !agent.skills.is_empty() && agent.id != "general" {
-        header.push(format!("优先复用本机技能：{}", agent.skills.join(", ")));
+    if !agent.skills.is_empty() {
+        header.push(format!(
+            "优先调用以下本机 TRAE CLI 技能：{}",
+            agent.skills.join(", ")
+        ));
     }
     if !docs.is_empty() {
         let mut ref_block = String::from("[关联知识库参考]");
@@ -422,6 +436,7 @@ mod tests {
         init(&db).unwrap();
         let all = list(&db).unwrap();
         assert_eq!(all.len(), 4);
+        assert!(all.iter().any(|a| a.id == "general" && a.name == "Mika"));
         assert!(all.iter().any(|a| a.id == "code-reviewer" && a.needs_repo));
 
         let created = save(
