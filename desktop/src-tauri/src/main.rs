@@ -161,9 +161,8 @@ fn main() {
                 MenuItem::with_id(app, "toggle", format!("显示{name}"), true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
                 .text("chat", "对话")
-                .text("agents", "团队")
                 .text("automation", "自动化")
-                .text("inbox", "收件箱")
+                .text("agents", "团队")
                 .separator()
                 .item(&toggle)
                 .text("settings", "设置")

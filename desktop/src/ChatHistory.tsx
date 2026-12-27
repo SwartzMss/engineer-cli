@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AgentGlyph } from "./AgentGlyph";
 import type { ActiveChatRun, AgentProfile } from "./agentsStore";
 
-export type WorkspaceView = "chat" | "agents" | "inbox" | "automation" | "settings";
+export type WorkspaceView = "chat" | "automation" | "agents" | "settings";
 export type Conversation = {
   id: number;
   title: string;
@@ -37,11 +37,6 @@ function formatTime(seconds: number, earlier: boolean) {
     : { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-function InboxIcon() {
-  return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 10.5h3.2l1.3 2h3l1.3-2H15M4 3.8h10l1.2 6.7v3.2a1.1 1.1 0 0 1-1.1 1.1H3.9a1.1 1.1 0 0 1-1.1-1.1v-3.2L4 3.8Z" />
-  </svg>;
-}
 function TeamIcon() {
   return <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="2.8" y="4.5" width="12.4" height="9.2" rx="2.2" />
@@ -108,23 +103,10 @@ export function AppRail({
   waitingChatCount: number;
   navigate: (page: string) => void;
 }) {
-  const inboxCount = waitingBadge > 0 ? waitingBadge : unreadBadge;
+  const autoCount = waitingBadge > 0 ? waitingBadge : unreadBadge;
   const chatCount = waitingChatCount > 0 ? waitingChatCount : unreadChatCount;
   return <aside className="app-rail" aria-label="主导航栏">
     <div className="rail-top">
-      <button type="button" className="rail-btn" aria-current={view === "inbox" ? "page" : undefined}
-        title="收件箱" aria-label="收件箱" onClick={() => navigate("inbox")}>
-        <InboxIcon />
-        {inboxCount > 0 && <span className={"rail-badge" + (waitingBadge > 0 ? " warn" : "")}>
-          {inboxCount > 99 ? "99+" : inboxCount}
-        </span>}
-      </button>
-
-      <button type="button" className="rail-btn" aria-current={view === "agents" ? "page" : undefined}
-        title="团队" aria-label="团队" onClick={() => navigate("agents")}>
-        <TeamIcon />
-      </button>
-
       <button type="button" className="rail-btn" aria-current={view === "chat" ? "page" : undefined}
         title="聊天" aria-label="聊天" onClick={() => navigate("chat")}>
         <ChatIcon />
@@ -136,6 +118,14 @@ export function AppRail({
       <button type="button" className="rail-btn" aria-current={view === "automation" ? "page" : undefined}
         title="自动化" aria-label="自动化" onClick={() => navigate("automation")}>
         <AutopilotIcon />
+        {autoCount > 0 && <span className={"rail-badge" + (waitingBadge > 0 ? " warn" : "")}>
+          {autoCount > 99 ? "99+" : autoCount}
+        </span>}
+      </button>
+
+      <button type="button" className="rail-btn" aria-current={view === "agents" ? "page" : undefined}
+        title="团队" aria-label="团队" onClick={() => navigate("agents")}>
+        <TeamIcon />
       </button>
     </div>
 

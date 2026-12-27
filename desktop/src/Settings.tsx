@@ -392,11 +392,11 @@ export function Settings({
               </>}
 
               {tab === "notifications" && <section className="settings-section">
-                <h3>消息与提醒</h3>
+                <h3>桌宠与动态提醒</h3>
                 <div className="panel">
                   <Switch
                     title="免打扰"
-                    hint="保留消息记录，不弹出桌宠气泡、未读角标与提示音"
+                    hint="保留运行动态，不弹出桌宠气泡、未读角标与提示音"
                     value={monitor.quiet}
                     onChange={() => notify("quiet")}
                   />
