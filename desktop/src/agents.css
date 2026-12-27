@@ -587,6 +587,41 @@
   color: var(--on-surface-variant);
 }
 
+/* Multica 2-Column Agent Studio Modal overrides */
+.ag-studio-body {
+  grid-template-columns: minmax(0, 1fr) 330px;
+}
+.ag-studio-skill-list {
+  max-height: 236px;
+}
+.ag-studio-modal .ag-skill-search {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--outline-variant);
+  border-radius: 0;
+  padding: 8px 11px;
+  font-size: 12.5px;
+  background: #fafbfc;
+  outline: none;
+}
+.ag-studio-modal .ag-skill-search:focus {
+  background: var(--surface-card);
+}
+.ag-studio-extra {
+  padding-top: 10px;
+  border-top: 1px solid var(--outline-variant);
+}
+.ag-studio-extra button {
+  width: 100%;
+}
+.ag-studio-modal .auto-studio-foot-note svg {
+  color: var(--on-surface-variant);
+}
+
+@media (max-width: 760px) {
+  .ag-studio-body { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 600px) {
   .ag-grid, .ag-skill-grid, .ag-form-row { grid-template-columns: 1fr; }
 }

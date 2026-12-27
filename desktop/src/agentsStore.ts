@@ -13,10 +13,28 @@ export type AgentProfile = {
   skills: string[];
   docs: string[];
   permission: AgentPermission;
+  model?: string;
   needsRepo: boolean;
   builtin: boolean;
   updated: number;
 };
+
+export type TraeModel = {
+  id: string;
+  name: string;
+  provider: string;
+  description: string;
+  contextWindow?: number | null;
+};
+
+export type TraeModelsPayload = {
+  defaultModel: string;
+  models: TraeModel[];
+};
+
+export function listTraeModels(): Promise<TraeModelsPayload> {
+  return invoke<TraeModelsPayload>("trae_models");
+}
 
 export type KnowledgeDoc = {
   id: string;
@@ -64,6 +82,7 @@ export function saveAgent(input: {
   skills: string[];
   docs: string[];
   permission: AgentPermission;
+  model?: string;
   needsRepo: boolean;
 }): Promise<AgentProfile> {
   return invoke<AgentProfile>("agents_action", { action: "save", input });

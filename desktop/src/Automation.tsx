@@ -55,6 +55,9 @@ type Run = {
   manual: boolean;
   result: string;
   summary: string;
+  liveSummary?: string;
+  toolCount?: number;
+  hasApproval?: boolean;
   name?: string;
   kind?: "reminder" | "ai" | "cli";
   content?: string;
@@ -161,6 +164,27 @@ function AutopilotBadgeIcon() {
     <path d="M14.8 9a5.8 5.8 0 1 1-1.6-4" />
     <path d="M14.8 3.2v2.8H12" />
     <path d="M9.6 6.2 7.5 9.4h2.6L8.4 12.4" />
+  </svg>;
+}
+function ClockIcon() {
+  return <svg className="mc-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="8" cy="8" r="6" />
+    <path d="M8 4.6V8l2.2 1.4" />
+  </svg>;
+}
+function EditIcon() {
+  return <svg className="mc-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M11.4 2.6a1.5 1.5 0 0 1 2.1 2.1L6 12.2l-3 .8.8-3 7.6-7.4Z" />
+  </svg>;
+}
+function PlayIcon() {
+  return <svg className="mc-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M5 3.4 12.6 8 5 12.6V3.4Z" />
+  </svg>;
+}
+function ChevronIcon({ open }: { open: boolean }) {
+  return <svg className={"auto-chevron" + (open ? " is-open" : "")} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 4.2 10 8l-4 3.8" />
   </svg>;
 }
 function CheckCircleIcon({ checked }: { checked: boolean }) {
@@ -472,7 +496,11 @@ export function Automation({
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
   const [modalMode, setModalMode] = useState<null | "new" | Task>(null);
   const [runs, setRuns] = useState<Run[]>([]);
-  const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
+  const [hasMoreRuns, setHasMoreRuns] = useState(false);
+  const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
+  const [runFilter, setRunFilter] = useState<"all" | "failed">("all");
+  const [runbookExpanded, setRunbookExpanded] = useState(false);
+  const [expandedRunId, setExpandedRunId] = useState<number | null>(null);
   const [detail, setDetail] = useState<Run>();
   const [streamTools, setStreamTools] = useState<string[]>([]);
   const [streamText, setStreamText] = useState("");
@@ -482,8 +510,9 @@ export function Automation({
   const [busy, setBusy] = useState(false);
   const [refresh, reload] = useState(0);
   const lastTarget = useRef("");
-  const selectedRunRef = useRef<number | null>(null);
-  selectedRunRef.current = selectedRunId;
+  const lastTaskRef = useRef<number | null>(null);
+  const expandedRunRef = useRef<number | null>(null);
+  expandedRunRef.current = expandedRunId;
 
   useEffect(() => {
     if (lastTarget.current === target.name) return;
@@ -491,7 +520,8 @@ export function Automation({
     if (/^run-\d+$/.test(target.name)) {
       const rid = Number(target.name.slice(4));
       setModalMode(null);
-      setSelectedRunId(rid);
+      setRunFilter("all");
+      setExpandedRunId(rid);
       void command<Run>("detail", rid).then(data => {
         setDetail(data);
         setSelectedTaskId(data.task);
@@ -505,9 +535,26 @@ export function Automation({
     const win = getCurrentWindow();
     const listener = win.listen("automation-changed", () => reload(x => x + 1));
     const streamListener = win.listen<RunStreamEvent>("run-stream", ({ payload }) => {
-      if (!payload || selectedRunRef.current !== payload.run) return;
-      if (payload.tool) setStreamTools(old => [...old, payload.tool!]);
-      if (payload.text) setStreamText(old => old + payload.text!);
+      if (!payload) return;
+      if (expandedRunRef.current === payload.run) {
+        if (payload.tool) setStreamTools(old => [...old, payload.tool!]);
+        if (payload.text) setStreamText(old => old + payload.text!);
+      }
+      if (payload.tool || payload.text) {
+        setRuns(old => old.map(r => {
+          if (r.id !== payload.run) return r;
+          const nextSummary = payload.text
+            ? payload.text.split(/\r?\n/).map(s => s.trim()).filter(Boolean).pop() ?? r.liveSummary
+            : payload.tool
+              ? `正在调用：${payload.tool}`
+              : r.liveSummary;
+          return {
+            ...r,
+            toolCount: payload.tool ? (r.toolCount ?? 0) + 1 : r.toolCount,
+            liveSummary: nextSummary,
+          };
+        }));
+      }
     });
     const timer = setInterval(() => reload(x => x + 1), 15000);
     return () => {
@@ -534,16 +581,34 @@ export function Automation({
   useEffect(() => {
     if (selectedTaskId === null) {
       setRuns([]);
+      setHasMoreRuns(false);
+      setExpandedRunId(null);
       return;
     }
+    const switchedTask = lastTaskRef.current !== selectedTaskId;
+    if (switchedTask) {
+      lastTaskRef.current = selectedTaskId;
+      setRunFilter("all");
+      setRunbookExpanded(false);
+    }
     let live = true;
-    void command<Run[]>("history", selectedTaskId).then(list => {
+    void command<Run[]>("history", selectedTaskId, 0).then(list => {
       if (!live) return;
-      setRuns(list);
-      if (list.length > 0 && (!selectedRunId || !list.some(r => r.id === selectedRunId))) {
-        setSelectedRunId(list[0].id);
+      setRuns(old => {
+        if (!switchedTask && old.length > list.length) {
+          const seen = new Set(list.map(r => r.id));
+          return [...list, ...old.filter(r => !seen.has(r.id))];
+        }
+        return list;
+      });
+      setHasMoreRuns(list.length >= 30);
+      const activeLive = list.find(r => r.status === "running" || r.status === "waiting");
+      if (switchedTask) {
+        setExpandedRunId(activeLive?.id ?? (list[0]?.id ?? null));
+      } else if (activeLive && expandedRunRef.current === null) {
+        setExpandedRunId(activeLive.id);
       } else if (list.length === 0) {
-        setSelectedRunId(null);
+        setExpandedRunId(null);
         setDetail(undefined);
       }
     }).catch(e => { if (live) setError(String(e)); });
@@ -551,16 +616,34 @@ export function Automation({
   }, [selectedTaskId, refresh]);
 
   useEffect(() => {
-    if (!selectedRunId) return;
+    if (!expandedRunId) {
+      setDetail(undefined);
+      return;
+    }
     let live = true;
-    void command<Run>("detail", selectedRunId).then(data => {
+    void command<Run>("detail", expandedRunId).then(data => {
       if (!live) return;
       setDetail(data);
       setStreamTools(data.tools ?? []);
       setStreamText(data.result ?? "");
     }).catch(() => {});
     return () => { live = false; };
-  }, [selectedRunId, refresh]);
+  }, [expandedRunId, refresh]);
+
+  async function loadMoreRuns() {
+    if (selectedTaskId === null || loadingMoreRuns || !runs.length) return;
+    setLoadingMoreRuns(true);
+    try {
+      const oldest = runs[runs.length - 1].id;
+      const more = await command<Run[]>("history", selectedTaskId, oldest);
+      setRuns(old => {
+        const seen = new Set(old.map(r => r.id));
+        return [...old, ...more.filter(r => !seen.has(r.id))];
+      });
+      setHasMoreRuns(more.length >= 30);
+    } catch (e) { setError(String(e)); }
+    finally { setLoadingMoreRuns(false); }
+  }
 
   async function act(action: string, id: number, input?: unknown) {
     if (busy) return;
@@ -585,17 +668,31 @@ export function Automation({
     finally { setBusy(false); }
   }
 
+  function personaAgent(persona?: string) {
+    return agents.find(a => a.id === (persona || "general")) ?? agents[0];
+  }
+
   function personaName(persona?: string) {
-    return agents.find(a => a.id === (persona || "general"))?.name ?? "Mika";
+    return personaAgent(persona)?.name ?? "Mika";
   }
 
   const activeCount = tasks.filter(t => t.due !== null).length;
   const visibleTasks = tasks.filter(t => !filter || (filter === 1) === (t.due !== null));
   const selectedTask = selectedTaskId !== null ? tasks.find(t => t.id === selectedTaskId) ?? null : null;
-  const activeRun = detail && detail.id === selectedRunId ? detail : undefined;
-  const activeOutput = activeRun ? (activeRun.finished == null ? (streamText || activeRun.result) : activeRun.result) : "";
-  const activeTools = activeRun ? (activeRun.finished == null ? streamTools : (activeRun.tools ?? [])) : [];
-  const artifacts = activeRun ? extractArtifactPaths(activeOutput) : [];
+  const selectedAgent = selectedTask?.spec.kind === "ai" ? personaAgent(selectedTask.spec.persona) : undefined;
+  const failedRunCount = runs.filter(r => r.status === "failed" || r.status === "interrupted").length;
+  const liveRunCount = runs.filter(r => r.status === "running" || r.status === "waiting").length;
+  const visibleRuns = runFilter === "failed"
+    ? runs.filter(r => r.status === "failed" || r.status === "interrupted")
+    : runs;
+  const expandedDetail = detail && detail.id === expandedRunId ? detail : undefined;
+  const expandedOutput = expandedDetail ? (expandedDetail.finished == null ? (streamText || expandedDetail.result) : expandedDetail.result) : "";
+  const expandedTools = expandedDetail ? (expandedDetail.finished == null ? streamTools : (expandedDetail.tools ?? [])) : [];
+  const expandedArtifacts = expandedDetail ? extractArtifactPaths(expandedOutput) : [];
+  const runbookText = selectedTask
+    ? (selectedTask.spec.kind === "cli" ? (queries[selectedTask.spec.content as keyof typeof queries] ?? selectedTask.spec.content) : selectedTask.spec.content)
+    : "";
+  const runbookLong = runbookText.length > 260 || runbookText.split("\n").length > 5;
 
   return <div className="mc-view">
     <div className={"mc-split" + (contextOpen ? "" : " sidebar-hidden")}>
@@ -678,85 +775,183 @@ export function Automation({
         {notice && <div className="mc-banner info" role="status">{notice}</div>}
 
         <div className="mc-detail-pane">
-          {selectedTask ? <div className="mc-detail-inner">
-            <p className="auto-hint">
-              {selectedTask.spec.kind === "ai" ? `负责智能体：${personaName(selectedTask.spec.persona)}` : selectedTask.builtin ? "内置定时巡检" : "定时提醒"}
-              {" · "}{frequency(selectedTask.spec)}
-              {" · "}{selectedTask.due ? `下次 ${stamp(selectedTask.due)}` : "已暂停"}
-            </p>
-
-            <div className="auto-runbook">
-              <span className="mc-field-label">{selectedTask.spec.kind === "cli" ? "检查项" : "运行指令"}</span>
-              <p>{selectedTask.spec.kind === "cli" ? queries[selectedTask.spec.content as keyof typeof queries] : selectedTask.spec.content}</p>
-            </div>
-
-            <div className="auto-history-block">
-              <div className="auto-history-head">
-                <span className="mc-field-label">执行记录</span>
-                <small>{runs.length} 条</small>
+          {selectedTask ? <div className="mc-detail-inner auto-detail-stack">
+            {/* Section 1: Runbook / Prompt */}
+            <section className="auto-sec">
+              <div className="auto-sec-head">
+                <span className="auto-sec-title">
+                  {selectedTask.spec.kind === "cli" ? "巡检项目" : selectedTask.spec.kind === "reminder" ? "提醒内容" : "运行指令"}
+                </span>
+                {selectedTask.spec.kind === "ai" && selectedAgent && <span className="auto-executor-pill">
+                  <AgentGlyph id={selectedAgent.id} avatar={selectedAgent.avatar} size="sm" />
+                  <span>{selectedAgent.name}</span>
+                  {selectedAgent.model && <small>· {selectedAgent.model}</small>}
+                </span>}
               </div>
-              {runs.length === 0 ? <p className="auto-hint">尚未执行，点击右上角「立即执行」可马上测试效果。</p> : <>
-                <div className="auto-run-strip">
-                  {runs.slice(0, 8).map(r => <button
-                    type="button"
-                    key={r.id}
-                    className={"auto-run-chip" + (selectedRunId === r.id ? " is-active" : "")}
-                    onClick={() => setSelectedRunId(r.id)}>
-                    <span className={"mc-dot " + (r.status === "success" ? "ready" : r.status === "running" ? "running" : r.status === "waiting" ? "waiting" : r.status === "failed" ? "error" : "")} />
-                    <span>{stamp(r.started)}</span>
-                  </button>)}
+              <div className="auto-card-box">
+                <p className={"auto-runbook-text" + (runbookLong && !runbookExpanded ? " is-clamped" : "")}>{runbookText}</p>
+                {runbookLong && <button type="button" className="mc-btn-ghost auto-expand-link"
+                  onClick={() => setRunbookExpanded(v => !v)}>
+                  {runbookExpanded ? "收起内容" : "展开完整指令"}
+                </button>}
+              </div>
+            </section>
+
+            {/* Section 2: Trigger Card (Multica style) */}
+            <section className="auto-sec">
+              <div className="auto-sec-head">
+                <span className="auto-sec-title">触发器 <small>1</small></span>
+              </div>
+              <div className="auto-trigger-card">
+                <div className="auto-trigger-left">
+                  <span className="auto-trigger-ic"><ClockIcon /></span>
+                  <div className="auto-trigger-info">
+                    <div className="auto-trigger-main">
+                      <strong>时间表</strong>
+                      <span>{frequency(selectedTask.spec)}</span>
+                    </div>
+                    <small>
+                      {selectedTask.spec.kind !== "reminder" ? `${policies[selectedTask.spec.notify]} · ` : ""}
+                      {selectedTask.spec.catchUp ? "错过计划后补执行一次" : "错过计划时跳过"}
+                    </small>
+                  </div>
                 </div>
+                <div className="auto-trigger-right">
+                  <span className={"auto-trigger-next" + (selectedTask.due ? "" : " is-paused")}>
+                    {selectedTask.due ? `下次：${stamp(selectedTask.due)}` : "已暂停"}
+                  </span>
+                  <button
+                    type="button"
+                    className="mc-icon-btn"
+                    title="编辑触发器与指令"
+                    aria-label="编辑触发器与指令"
+                    disabled={selectedTask.status === "running" || selectedTask.status === "waiting"}
+                    onClick={() => { setError(""); setNotice(""); setModalMode(selectedTask); }}>
+                    <EditIcon />
+                  </button>
+                  <button
+                    type="button"
+                    className="auto-switch"
+                    disabled={busy}
+                    role="switch"
+                    aria-label={selectedTask.due ? "暂停该自动化" : "启用该自动化"}
+                    aria-checked={!!selectedTask.due}
+                    onClick={() => void act(selectedTask.due ? "pause" : "enable", selectedTask.id)}
+                  />
+                </div>
+              </div>
+            </section>
 
-                {activeRun && <div className="auto-run-detail">
-                  <dl className="mc-meta-grid">
-                    <div><dt>状态</dt><dd><span className="mc-pill" data-state={activeRun.status}>{statuses[activeRun.status]}</span></dd></div>
-                    <div><dt>触发方式</dt><dd>{activeRun.manual ? "手动触发" : "定时计划"}</dd></div>
-                    <div><dt>执行耗时</dt><dd>{durationText(activeRun.started, activeRun.finished)}</dd></div>
-                  </dl>
-
-                  {activeTools.length > 0 && <div className="aSteps">
-                    <div className="aStepsHead"><span>执行步骤</span><small>{activeTools.length} 步</small></div>
-                    <ol className="aStepList">
-                      {activeTools.map((step, i) => <li key={`${i}-${step}`} className={activeRun.finished == null && i === activeTools.length - 1 ? "is-live" : undefined}>
-                        <span className="aStepIdx">{i + 1}</span>
-                        <span className="aStepText">{step}</span>
-                      </li>)}
-                    </ol>
-                  </div>}
-
-                  {artifacts.length > 0 && <div className="aArtifacts">
-                    <span className="aArtifactsLabel">检测到的产物文件</span>
-                    <div className="aArtifactList">
-                      {artifacts.map(path => <button type="button" key={path} className="mc-btn-secondary" title={path}
-                        onClick={() => void openLocalArtifact(path).catch(e => setError(String(e)))}>
-                        <FileIcon /><span>{basename(path)}</span>
-                      </button>)}
-                    </div>
-                  </div>}
-
-                  {activeRun.approval ? <div className="aApproval" role="alert">
-                    <div className="aApprovalHead"><strong>工具权限请求</strong><span>单次确认</span></div>
-                    <p className="aApprovalTitle">{activeRun.approval.title}</p>
-                    <pre className="mc-pre">{JSON.stringify({ input: activeRun.approval.input, locations: activeRun.approval.locations }, null, 2)}</pre>
-                    <div className="mc-detail-actions" style={{ justifyContent: "flex-end" }}>
-                      <button type="button" className="mc-btn-secondary" disabled={busy}
-                        onClick={() => void act("decide", activeRun.id, { id: activeRun.approval!.id, allow: false })}>拒绝</button>
-                      <button type="button" className="mc-btn-primary" disabled={busy}
-                        onClick={() => void act("decide", activeRun.id, { id: activeRun.approval!.id, allow: true })}>仅允许这次</button>
-                    </div>
-                  </div> : <pre className="mc-pre sans">{activeOutput || (activeRun.finished == null ? "正在执行…" : "（无输出内容）")}</pre>}
-
-                  {selectedTask.spec.kind === "cli" && selectedTask.spec.content !== "runtime" && (
-                    <button type="button" className="mc-btn-secondary" style={{ alignSelf: "flex-start" }}
-                      onClick={() => onNavigate(selectedTask.spec.content === "skills" ? "skills" : "about")}>
-                      查看当前状态
-                    </button>
-                  )}
+            {/* Section 3: Expandable Run History Timeline */}
+            <section className="auto-sec">
+              <div className="auto-sec-head">
+                <div className="auto-sec-title-group">
+                  <span className="auto-sec-title">运行历史 <small>{runs.length}</small></span>
+                  {liveRunCount > 0 && <span className="mc-pill info"><span className="mc-dot running" />进行中 {liveRunCount}</span>}
+                </div>
+                {runs.length > 0 && failedRunCount > 0 && <div className="mc-seg inline" role="group" aria-label="筛选运行历史">
+                  <button type="button" aria-pressed={runFilter === "all"} onClick={() => setRunFilter("all")}>全部</button>
+                  <button type="button" aria-pressed={runFilter === "failed"} onClick={() => setRunFilter("failed")}>
+                    失败<em>{failedRunCount}</em>
+                  </button>
                 </div>}
-              </>}
-            </div>
+              </div>
+
+              {runs.length === 0 ? <div className="auto-history-empty">
+                <PlayIcon />
+                <span>暂无运行记录。点击右上角「立即执行」手动触发。</span>
+              </div> : !visibleRuns.length ? <div className="auto-history-empty">
+                <span>当前筛选下没有匹配的运行记录</span>
+              </div> : <div className="auto-run-list">
+                {visibleRuns.map(r => {
+                  const isOpen = expandedRunId === r.id;
+                  const isLive = r.status === "running" || r.status === "waiting";
+                  const dotCls = r.status === "waiting" ? "waiting" : r.status === "running" ? "running" : r.status === "success" ? "ready" : r.status === "failed" ? "error" : "";
+                  const preview = (isLive && r.liveSummary)
+                    ? r.liveSummary
+                    : (r.summary || "").replace(/\s+/g, " ").trim() || (isLive ? "正在执行中…" : "（无输出摘要）");
+                  const runDetail = isOpen ? expandedDetail : undefined;
+                  const runOutput = isOpen ? expandedOutput : "";
+                  const runTools = isOpen ? expandedTools : [];
+                  const runArtifacts = isOpen ? expandedArtifacts : [];
+
+                  return <div key={r.id} className={"auto-run-item" + (isOpen ? " is-open" : "") + (isLive ? " is-live" : "")}>
+                    <button
+                      type="button"
+                      className="auto-run-row"
+                      aria-expanded={isOpen}
+                      onClick={() => setExpandedRunId(isOpen ? null : r.id)}>
+                      <ChevronIcon open={isOpen} />
+                      <span className={"mc-dot " + dotCls} />
+                      <span className="auto-run-time">{stamp(r.started)}</span>
+                      <span className="auto-run-origin">{r.manual ? "手动" : "定时"}</span>
+                      <span className="auto-run-preview">{preview}</span>
+                      {isLive && (r.toolCount ?? 0) > 0 && <span className="auto-run-steps-tag">{r.toolCount} 步</span>}
+                      <span className="auto-run-dur">{durationText(r.started, r.finished)}</span>
+                      <span className="mc-pill" data-state={r.status}>{statuses[r.status]}</span>
+                    </button>
+
+                    {isOpen && <div className="auto-run-expand">
+                      {!runDetail ? <p className="auto-hint">正在加载执行详情…</p> : <>
+                        <div className="auto-run-expand-meta">
+                          <span>触发时间：{stamp(runDetail.started)}</span>
+                          <span>方式：{runDetail.manual ? "手动触发" : "定时计划"}</span>
+                          <span>耗时：{durationText(runDetail.started, runDetail.finished)}</span>
+                          {runDetail.finished == null && <button type="button" className="mc-btn-danger auto-inline-stop" disabled={busy}
+                            onClick={() => void act("stop", runDetail.id)}>停止执行</button>}
+                        </div>
+
+                        {runTools.length > 0 && <div className="aSteps">
+                          <div className="aStepsHead"><span>执行步骤</span><small>{runTools.length} 步</small></div>
+                          <ol className="aStepList">
+                            {runTools.map((step, i) => <li key={`${i}-${step}`} className={runDetail.finished == null && i === runTools.length - 1 ? "is-live" : undefined}>
+                              <span className="aStepIdx">{i + 1}</span>
+                              <span className="aStepText">{step}</span>
+                            </li>)}
+                          </ol>
+                        </div>}
+
+                        {runArtifacts.length > 0 && <div className="aArtifacts">
+                          <span className="aArtifactsLabel">检测到的产物文件</span>
+                          <div className="aArtifactList">
+                            {runArtifacts.map(path => <button type="button" key={path} className="mc-btn-secondary" title={path}
+                              onClick={() => void openLocalArtifact(path).catch(e => setError(String(e)))}>
+                              <FileIcon /><span>{basename(path)}</span>
+                            </button>)}
+                          </div>
+                        </div>}
+
+                        {runDetail.approval ? <div className="aApproval" role="alert">
+                          <div className="aApprovalHead"><strong>工具权限请求</strong><span>单次确认</span></div>
+                          <p className="aApprovalTitle">{runDetail.approval.title}</p>
+                          <pre className="mc-pre">{JSON.stringify({ input: runDetail.approval.input, locations: runDetail.approval.locations }, null, 2)}</pre>
+                          <div className="mc-detail-actions" style={{ justifyContent: "flex-end" }}>
+                            <button type="button" className="mc-btn-secondary" disabled={busy}
+                              onClick={() => void act("decide", runDetail.id, { id: runDetail.approval!.id, allow: false })}>拒绝</button>
+                            <button type="button" className="mc-btn-primary" disabled={busy}
+                              onClick={() => void act("decide", runDetail.id, { id: runDetail.approval!.id, allow: true })}>仅允许这次</button>
+                          </div>
+                        </div> : <pre className="mc-pre sans auto-run-pre">{runOutput || (runDetail.finished == null ? "正在执行中，输出会实时刷新…" : "（无输出内容）")}</pre>}
+
+                        {selectedTask.spec.kind === "cli" && selectedTask.spec.content !== "runtime" && (
+                          <button type="button" className="mc-btn-secondary" style={{ alignSelf: "flex-start" }}
+                            onClick={() => onNavigate(selectedTask.spec.content === "skills" ? "skills" : "about")}>
+                            查看当前状态
+                          </button>
+                        )}
+                      </>}
+                    </div>}
+                  </div>;
+                })}
+
+                {hasMoreRuns && runFilter === "all" && <button type="button" className="auto-load-more" disabled={loadingMoreRuns}
+                  onClick={() => void loadMoreRuns()}>
+                  {loadingMoreRuns ? "加载中…" : "加载更早运行记录"}
+                </button>}
+              </div>}
+            </section>
           </div> : <div className="mc-empty">
-            <p>选择左侧自动化规则查看详情与执行历史</p>
+            <p>选择左侧自动化规则查看详情与运行历史</p>
             <button type="button" className="mc-btn-primary" onClick={() => { setError(""); setNotice(""); setModalMode("new"); }}>新建自动化</button>
           </div>}
         </div>

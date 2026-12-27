@@ -287,3 +287,36 @@ fn live_summary_prefers_latest_output_line_then_latest_tool() {
         .push_str("第一行\n\n正在检查 auth.rs 边界条件\n  ");
     assert_eq!(super::live_summary(&active), "正在检查 auth.rs 边界条件");
 }
+
+#[test]
+fn distinguishes_cli_and_ai_automation_failures() {
+    assert!(super::cli_failure_reason("updates", &json!({ "outcome": "failed" })).is_some());
+    assert!(super::cli_failure_reason("updates", &json!({ "outcome": "current" })).is_none());
+    assert!(super::cli_failure_reason("updates", &json!({ "outcome": "available" })).is_none());
+    assert_eq!(
+        super::cli_failure_reason(
+            "skills",
+            &json!({ "skills": [{ "name": "pptx", "status": "conflict" }, { "name": "code-review", "status": "installed" }] })
+        )
+        .as_deref(),
+        Some("技能目录冲突 · pptx")
+    );
+    assert!(super::cli_failure_reason(
+        "skills",
+        &json!({ "skills": [{ "name": "pptx", "status": "installed" }] })
+    )
+    .is_none());
+
+    let (failed1, body1) =
+        super::classify_ai_outcome("构建失败：cargo test 报错\n\n`[STATUS:FAILED]`\n");
+    assert!(failed1);
+    assert_eq!(body1, "构建失败：cargo test 报错");
+
+    let (failed2, body2) = super::classify_ai_outcome("巡检完成，一切正常。");
+    assert!(!failed2);
+    assert_eq!(body2, "巡检完成，一切正常。");
+
+    let (failed3, body3) = super::classify_ai_outcome("日报已整理完成。\n[STATUS:OK]");
+    assert!(!failed3);
+    assert_eq!(body3, "日报已整理完成。");
+}
