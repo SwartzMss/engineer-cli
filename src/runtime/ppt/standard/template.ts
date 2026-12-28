@@ -6,8 +6,10 @@ import { partRelsPath, resolveOpcTarget } from "../ooxml.js";
 import { resolveTheme, THEME_COLOR_SLOTS, type PptTheme } from "../themes.js";
 import type { LayoutReport } from "./plan.js";
 
+const EMU_PER_INCH = 914400;
 const mediaTypes = new Map(Object.entries({ png: "png", jpg: "jpeg", jpeg: "jpeg",
   gif: "gif", svg: "svg+xml", emf: "x-emf", wmf: "x-wmf", bmp: "bmp" }));
+const HARMLESS_MASTER_RELS = new Set(["tags", "hyperlink", "customXml", "themeOverride", "comments"]);
 const masterPath = "ppt/slideMasters/slideMaster1.xml";
 const themePath = "ppt/theme/theme1.xml";
 const layoutPath = (n: number) => "ppt/slideLayouts/slideLayout" + n + ".xml";
@@ -75,6 +77,7 @@ function choose(layouts: Layout[], kind: string) {
   const preferred: Record<string, string[]> = {
     cover: ["title"], section: ["secHead", "title"], closing: ["secHead", "title"],
     comparison: ["twoObj", "twoTx"], chart: ["chart"], "image-text": ["picTx", "objTx"],
+    table: ["tbl", "blank", "titleOnly"],
   };
   const named: Record<string, RegExp> = {
     title: /^(cover|title slide|封面|标题幻灯片)$/i,
@@ -108,30 +111,148 @@ function isDark(hex: string) {
   return channel(0) * 0.299 + channel(2) * 0.587 + channel(4) * 0.114 < 140;
 }
 
+interface EmuBox { x: number; y: number; right: number; bottom: number }
+
+function shapeBox(shape: Element): EmuBox | undefined {
+  const transform = tags(shape, "xfrm")[0];
+  if (!transform) return undefined;
+  const off = tags(transform, "off")[0];
+  const ext = tags(transform, "ext")[0];
+  if (!off || !ext) return undefined;
+  const x = Number(off.getAttribute("x"));
+  const y = Number(off.getAttribute("y"));
+  const w = Number(ext.getAttribute("cx"));
+  const h = Number(ext.getAttribute("cy"));
+  if (!(w > 0 && h > 0)) return undefined;
+  return { x, y, right: x + w, bottom: y + h };
+}
+
 // Template objects live behind the slide. Flag intersections for visual
 // review, without modifying the customer's logo, text or positioning.
-function boxes(doc: Document, inherited = false) {
-  const result = [];
+function boxes(doc: Document, inherited = false): EmuBox[] {
+  const result: EmuBox[] = [];
   for (const shape of ["sp", "pic", "graphicFrame", "grpSp"].flatMap(tag => tags(doc, tag))) {
     if (inherited && tags(shape, "ph").length) continue;
-    const transform = tags(shape, "xfrm")[0];
-    if (!transform) continue;
-    const off = tags(transform, "off")[0];
-    const ext = tags(transform, "ext")[0];
-    if (!off || !ext) continue;
-    const x = Number(off.getAttribute("x"));
-    const y = Number(off.getAttribute("y"));
-    const w = Number(ext.getAttribute("cx"));
-    const h = Number(ext.getAttribute("cy"));
-    if (w > 0 && h > 0) result.push({ x, y, right: x + w, bottom: y + h });
+    const b = shapeBox(shape);
+    if (b) result.push(b);
   }
   return result;
 }
 
+function overlaps(a: EmuBox, b: EmuBox) {
+  return a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom;
+}
+
+function containsBox(outer: EmuBox, inner: EmuBox) {
+  const tol = 25_000; // ~0.027 in tolerance
+  return inner.x >= outer.x - tol && inner.y >= outer.y - tol &&
+    inner.right <= outer.right + tol && inner.bottom <= outer.bottom + tol;
+}
+
 function intersects(slide: Document, master: Document, layout: Document) {
   const inherited = [...boxes(layout, true), ...boxes(master, true)];
-  return boxes(slide).some(a => inherited.some(b =>
-    a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom));
+  return boxes(slide).some(a => inherited.some(b => overlaps(a, b)));
+}
+
+function toInchBox(b: EmuBox) {
+  const r = (v: number) => Math.round((v / EMU_PER_INCH) * 100) / 100;
+  return { x: r(b.x), y: r(b.y), w: r(b.right - b.x), h: r(b.bottom - b.y) };
+}
+
+export interface TemplateLayoutSummary {
+  readonly name: string;
+  readonly type: string;
+  readonly part: string;
+  readonly backgroundColor: string | null;
+  readonly isDark: boolean | null;
+  readonly placeholders: string[];
+  readonly brandBoxes: { x: number; y: number; w: number; h: number }[];
+}
+
+export interface TemplateInspectResult {
+  readonly file: string;
+  readonly slideSize: { widthInches: number; heightInches: number; isWidescreen1333: boolean };
+  readonly master: string;
+  readonly extractedTheme: PptTheme;
+  readonly masterBrandBoxes: { x: number; y: number; w: number; h: number }[];
+  readonly layouts: TemplateLayoutSummary[];
+  readonly recommendedMappings: Record<string, string>;
+}
+
+const INSPECT_KINDS = [
+  "cover", "section", "closing", "agenda", "bullets", "cards",
+  "comparison", "metrics", "timeline", "layers", "matrix", "table", "chart", "image-text",
+] as const;
+
+export async function inspectTemplate(path: string): Promise<TemplateInspectResult> {
+  if (!/\.(pptx|potx)$/i.test(path)) {
+    throw new Error("Expected a .pptx or .potx template file.");
+  }
+  const resolved = resolve(path);
+  const zip = await JSZip.loadAsync(await readFile(resolved));
+  const pres = await readXml(zip, presentation);
+  const size = tags(pres, "sldSz")[0];
+  const cx = Number(size?.getAttribute("cx") ?? 0);
+  const cy = Number(size?.getAttribute("cy") ?? 0);
+  const isWidescreen1333 = Math.abs(cx - 12192000) <= 1000 && Math.abs(cy - 6858000) <= 1000;
+  const first = tags(pres, "sldMasterId")[0]?.getAttribute("r:id");
+  const master = target(presentation, related(await readXml(zip, partRelsPath(presentation)), "slideMaster", first ?? ""));
+  const masterDoc = await readXml(zip, master);
+  const masterRels = await readXml(zip, partRelsPath(master));
+  const themePart = target(master, related(masterRels, "theme"));
+  const themeDoc = await readXml(zip, themePart);
+  if (masterDoc.documentElement?.localName !== "sldMaster" || themeDoc.documentElement?.localName !== "theme") {
+    throw new Error("Invalid master or theme part.");
+  }
+  const theme = brandTheme(themeDoc);
+  const layouts: Layout[] = [];
+  for (const entry of tags(masterDoc, "sldLayoutId")) {
+    const id = entry.getAttribute("r:id") ?? "";
+    const part = target(master, related(masterRels, "slideLayout", id));
+    const doc = await readXml(zip, part);
+    if (doc.documentElement?.localName !== "sldLayout") throw new Error("Invalid layout: " + part);
+    layouts.push({
+      id, part, doc,
+      type: doc.documentElement?.getAttribute("type") ?? "",
+      name: tags(doc, "cSld")[0]?.getAttribute("name") || posix.basename(part),
+    });
+  }
+  if (!layouts.length) throw new Error("Template master has no layouts.");
+
+  const layoutSummaries: TemplateLayoutSummary[] = layouts.map((l) => {
+    const bg = background(l, masterDoc, theme) ?? null;
+    const placeholders = tags(l.doc, "ph")
+      .map((ph) => ph.getAttribute("type") || "body")
+      .filter((v, idx, arr) => arr.indexOf(v) === idx);
+    return {
+      name: l.name,
+      type: l.type || "custom",
+      part: l.part,
+      backgroundColor: bg,
+      isDark: bg ? isDark(bg) : null,
+      placeholders,
+      brandBoxes: boxes(l.doc, true).map(toInchBox),
+    };
+  });
+
+  const recommendedMappings: Record<string, string> = {};
+  for (const kind of INSPECT_KINDS) {
+    recommendedMappings[kind] = choose(layouts, kind).name;
+  }
+
+  return {
+    file: resolved,
+    slideSize: {
+      widthInches: Math.round((cx / EMU_PER_INCH) * 1000) / 1000,
+      heightInches: Math.round((cy / EMU_PER_INCH) * 1000) / 1000,
+      isWidescreen1333,
+    },
+    master,
+    extractedTheme: theme,
+    masterBrandBoxes: boxes(masterDoc, true).map(toInchBox),
+    layouts: layoutSummaries,
+    recommendedMappings,
+  };
 }
 
 export interface TemplateReport {
@@ -176,7 +297,7 @@ export async function loadTemplate(path: string, out: string) {
   if (!layouts.length) throw new Error("Template master has no layouts.");
 
   async function apply(dest: JSZip, report: LayoutReport): Promise<TemplateReport> {
-    const pages = report.pages.map(p => choose(layouts, p.layout.replace(/-(grid|rows)-[0-9]+$/, "")));
+    const pages = report.pages.map(p => choose(layouts, p.layout.replace(/-(grid|rows)?-[0-9]+$/, "")));
     const selected = [...new Set(pages)];
     const types = await readXml(dest, "[Content_Types].xml");
     const images = new Map<string, string>();
@@ -190,10 +311,15 @@ export async function loadTemplate(path: string, out: string) {
     };
 
     // Only traverse master, selected layouts, theme and embedded graphics.
-    // Retain relationship IDs, but allocate fresh output paths for media.
+    // Strip harmless metadata/hyperlink rels so real enterprise templates work cleanly,
+    // while strictly blocking external images and unsupported embedded objects.
     async function copyRels(from: string, to: string, rels: Document) {
       for (const rel of tags(rels, "Relationship")) {
-        const kind = rel.getAttribute("Type")?.split("/").pop();
+        const kind = rel.getAttribute("Type")?.split("/").pop() ?? "";
+        if (HARMLESS_MASTER_RELS.has(kind)) {
+          rel.parentNode!.removeChild(rel);
+          continue;
+        }
         const original = target(from, rel);
         let next: string;
         if (kind === "slideLayout" && from === master) {
@@ -250,15 +376,32 @@ export async function loadTemplate(path: string, out: string) {
       if (!color || (!hero && isDark(color)) || intersects(slide, masterDoc, layout.doc))
         reviewPages.push(i + 1);
       if (color) {
-        // Adapt headings placed directly on the inherited background. Leave
-        // text over filled cards alone, since it has its own contrast pair.
+        // Adapt headings and background-level texts placed directly over the
+        // inherited slide background. Leave text sitting inside opaque card
+        // shapes alone, since those have their own foreground/background pair.
         const dark = isDark(color);
-        for (const shape of tags(slide, "sp")) {
-          const name = tags(shape, "cNvPr")[0]?.getAttribute("name");
-          if (!hero && name !== "custom-text-1" && name !== "slide-title") continue;
+        const allShapes = tags(slide, "sp");
+        const opaqueSurfaceBoxes: EmuBox[] = [];
+        for (const sp of allShapes) {
+          const spPr = tags(sp, "spPr")[0];
+          const hasSolidFill = spPr ? tags(spPr, "solidFill").length > 0 : false;
+          const hasText = tags(sp, "t").some(t => (t.textContent ?? "").trim().length > 0);
+          if (hasSolidFill && !hasText) {
+            const b = shapeBox(sp);
+            if (b) opaqueSurfaceBoxes.push(b);
+          }
+        }
+        for (const shape of allShapes) {
+          const name = tags(shape, "cNvPr")[0]?.getAttribute("name") ?? "";
           if (hero === dark) continue;
-          for (const text of tags(shape, "rPr"))
+          if (!hero) {
+            const b = shapeBox(shape);
+            const insideCard = b ? opaqueSurfaceBoxes.some(card => containsBox(card, b)) : false;
+            if (insideCard && name !== "custom-text-1" && name !== "slide-title") continue;
+          }
+          for (const text of tags(shape, "rPr")) {
             tags(text, "srgbClr")[0]?.setAttribute("val", dark ? theme.colors.lt1 : theme.colors.dk1);
+          }
         }
       }
       dest.file(part, serialize(slide), { createFolders: false });

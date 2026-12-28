@@ -5,9 +5,25 @@ export {
   PLACEHOLDER_PATTERNS,
   type InspectedChart,
   type InspectedImage,
+  type InspectedShape,
   type InspectedSlide,
+  type InspectOptions,
   type InspectResult,
 } from "./inspect.js";
+export {
+  renderDeckPreview,
+  renderStyleMockup,
+  type PreviewDeckOptions,
+  type PreviewDeckResult,
+  type StyleMockupDirection,
+  type StyleMockupOptions,
+  type StyleMockupResult,
+} from "./preview.js";
+export {
+  inspectTemplate,
+  type TemplateInspectResult,
+  type TemplateLayoutSummary,
+} from "./standard/template.js";
 export {
   applyThemeToFile,
   applyThemeToZip,

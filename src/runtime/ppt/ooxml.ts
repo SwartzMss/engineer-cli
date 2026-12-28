@@ -231,18 +231,30 @@ function buildThemeXml(existingXml: string, theme: PptTheme): string {
       (_, prefix: string) => `${prefix}${safeName}"`,
     );
 
-  // Also ensure major/minor Latin fonts in fontScheme match the chosen theme.
+  // Ensure major/minor Latin and East Asian (CJK) fonts match the chosen theme.
   const safeHead = xmlEscape(theme.headFontFace);
   const safeBody = xmlEscape(theme.bodyFontFace);
-  updated = updated
-    .replace(
-      /(<a:majorFont>[\s\S]*?<a:latin\b[^>]*?\btypeface=")[^"]*"/,
-      (_, prefix: string) => `${prefix}${safeHead}"`,
-    )
-    .replace(
-      /(<a:minorFont>[\s\S]*?<a:latin\b[^>]*?\btypeface=")[^"]*"/,
-      (_, prefix: string) => `${prefix}${safeBody}"`,
-    );
+  const isCjkFont = (name: string) =>
+    /yahei|pingfang|noto\s+sans\s+sc|simhei|heiti|source\s+han|微软雅黑|黑体|思源/i.test(name);
+  const safeEaHead = isCjkFont(theme.headFontFace) ? safeHead : "Microsoft YaHei";
+  const safeEaBody = isCjkFont(theme.bodyFontFace) ? safeBody : "Microsoft YaHei";
+
+  const patchFontGroup = (xml: string, groupTag: "a:majorFont" | "a:minorFont", latin: string, ea: string) => {
+    const re = new RegExp(`(<${groupTag}\\b[^>]*>)([\\s\\S]*?)(<\\/${groupTag}>)`);
+    return xml.replace(re, (_, open: string, inner: string, close: string) => {
+      let body = inner
+        .replace(/(<a:latin\b[^>]*?\btypeface=")[^"]*"/, `$1${latin}"`)
+        .replace(/(<a:ea\b[^>]*?\btypeface=")[^"]*"/, `$1${ea}"`)
+        .replace(/(<a:font\b[^>]*?\bscript="Hans"[^>]*?\btypeface=")[^"]*"/, `$1${ea}"`);
+      if (!/<a:font\b[^>]*\bscript="Hans"/.test(body)) {
+        body += `<a:font script="Hans" typeface="${ea}"/>`;
+      }
+      return `${open}${body}${close}`;
+    });
+  };
+
+  updated = patchFontGroup(updated, "a:majorFont", safeHead, safeEaHead);
+  updated = patchFontGroup(updated, "a:minorFont", safeBody, safeEaBody);
 
   if (!updated.includes(clrScheme)) {
     throw new Error(

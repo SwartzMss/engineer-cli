@@ -14,6 +14,9 @@ test("capabilities uses live access metadata and Skill lookup accepts packaged n
   assert.equal(access["skills show"],"read");
   assert.equal(access["skills install"],"write");
   assert.equal(access["ppt qa"],"local");
+  assert.equal(access["ppt preview"],"local");
+  assert.equal(access["ppt mockup"],"local");
+  assert.equal(access["ppt template-inspect"],"read");
   const result = cli("skills","show","pptx");
   assert.equal(result.status,0,result.stderr);
   assert.match(JSON.parse(result.stdout).data.content,/name:.*pptx/);

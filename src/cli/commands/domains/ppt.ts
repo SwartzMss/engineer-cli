@@ -47,10 +47,11 @@ export function registerDomain(program: Command): void {
   const inspect = ppt
     .command("inspect")
     .description(
-      "Read slide text, tables, charts, images, notes, theme, and placeholder checks from a .pptx / .potx file.",
+      "Read slide text, tables, charts, images, notes, theme, shapes, and placeholder checks from a .pptx / .potx file.",
     )
     .argument("<file>", "Path to .pptx, .potx, .pptm, or .ppsx file.")
-    .option("--out <path>", "Optional path to also write extracted Markdown.");
+    .option("--out <path>", "Optional path to also write extracted Markdown.")
+    .option("--shapes", "Include per-slide shape inventory (id, name, kind, bounds, text preview).");
 
   setCommandMetadata(inspect, {
     name: "ppt inspect",
@@ -59,6 +60,61 @@ export function registerDomain(program: Command): void {
   attachCommandAction(inspect, async (_context, file: string) => {
     const handler = await import("../../handlers/ppt.js");
     return handler.handlePptInspect(file, inspect.opts());
+  });
+
+  const preview = ppt
+    .command("preview")
+    .description(
+      "Generate a zero-dependency interactive HTML/SVG deck preview (single-slide + contact-sheet grid) from deck.json.",
+    )
+    .option("--input <path>", "Deck JSON path (layout_id or type spec).")
+    .option("--out <path>", "Output interactive preview .html path.")
+    .option("--template <path>", "Optional local widescreen .pptx/.potx template for brand theme preview.")
+    .option("--theme <preset-or-json>", "Optional theme preset name or custom theme JSON path.");
+
+  setCommandMetadata(preview, {
+    name: "ppt preview",
+    access: "local",
+  });
+  attachCommandAction(preview, async () => {
+    const handler = await import("../../handlers/ppt.js");
+    return handler.handlePptPreview(preview.opts());
+  });
+
+  const mockup = ppt
+    .command("mockup")
+    .description(
+      "Generate a Stage-2 visual style-exploration board (.html) comparing 2–4 curated styles or a template on representative slides.",
+    )
+    .option("--input <path>", "Deck or sample JSON path.")
+    .option("--out <path>", "Output style-board .html path.")
+    .option("--themes <presets>", "Comma-separated theme preset IDs to compare (default: midnight-executive,teal-trust,warm-terracotta).")
+    .option("--template <path>", "Optional local widescreen .pptx/.potx template to preview instead of built-in themes.")
+    .option("--slides <indices>", "Optional comma-separated 1-based input slide numbers to sample (default: auto-pick 3 representative slides).");
+
+  setCommandMetadata(mockup, {
+    name: "ppt mockup",
+    access: "local",
+  });
+  attachCommandAction(mockup, async () => {
+    const handler = await import("../../handlers/ppt.js");
+    return handler.handlePptMockup(mockup.opts());
+  });
+
+  const templateInspect = ppt
+    .command("template-inspect")
+    .description(
+      "Inspect a corporate .pptx/.potx template master: dimensions, palette, fonts, layout list, brand graphics, and layout_id mappings.",
+    )
+    .argument("<file>", "Path to local .pptx or .potx template file.");
+
+  setCommandMetadata(templateInspect, {
+    name: "ppt template-inspect",
+    access: "read",
+  });
+  attachCommandAction(templateInspect, async (_context, file: string) => {
+    const handler = await import("../../handlers/ppt.js");
+    return handler.handlePptTemplateInspect(file);
   });
 
   const qa = ppt

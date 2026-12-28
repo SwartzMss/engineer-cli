@@ -190,6 +190,7 @@ const chartSlideSchema = z.object({
   series: z.array(chartSeriesSchema).min(1).max(8),
   showValues: z.boolean().optional(),
   showLegend: z.boolean().optional(),
+  caption: z.string().trim().optional(),
   commentary: z
     .object({
       heading: z.string().trim().optional(),

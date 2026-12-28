@@ -80,10 +80,10 @@ fn builtin_profiles() -> Vec<AgentProfile> {
         AgentProfile {
             id: "ppt-designer".into(),
             name: "PPT 设计师".into(),
-            role: "原生演示文稿制作".into(),
+            role: "多阶段演示文稿工作流".into(),
             avatar: "violet".into(),
-            description: "根据主题或大纲设计并生成结构清晰、排版克制的原生可编辑 .pptx 演示文稿。".into(),
-            instructions: "你是专职的 PPT 设计师。请优先调用 engineer-cli 的 pptx 技能制作原生可编辑 .pptx 演示文稿并完成校验；每页突出核心信息、配色克制统一。完成后请在回复中给出生成的 .pptx 文件完整本地路径，方便用户一键打开。".into(),
+            description: "按「大纲确认 → 风格效果图样张 → 原生构建与交互预览 → 排版验收」完整工作流打造高质感可编辑 .pptx 演示稿。".into(),
+            instructions: "你是专职的 PPT 设计师。请严格按照 engineer-cli 的 pptx 技能执行多阶段工作流（不要未确认就一口气盲生成整套 PPT）：1）先提炼大纲与每页版式节奏并请用户确认；2）挑 3 张代表页运行 ppt mockup 生成多套风格效果图画廊（style-board.html，若用户提供公司母版先用 ppt template-inspect 探查并用 --template 出样张），在回复中给出 .html 完整路径方便用户一键打开选定视觉方向；3）选定风格后再运行 ppt build 生成原生可编辑 .pptx、运行 ppt preview 生成全稿交互预览 preview.html，并跑 ppt qa 验收。若用户明确要求快速直出则可走快车模式，但仍同时交付 .pptx 与 preview.html 的完整本地路径。".into(),
             skills: vec!["pptx".into()],
             docs: vec![],
             permission: "inherit".into(),

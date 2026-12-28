@@ -643,3 +643,225 @@ test("template build uses real layout relationships, preserves branding and excl
   assert.match(build(invalid).payload.error.message, /Widescreen/);
   assert.deepEqual(await readFile(out), before);
 });
+
+test("upgraded standard layouts support table pagination, layers, matrix, rich comparison, 10 themes, and EA fonts", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "ppt-v2-std-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const input = join(dir, "deck.json");
+  const out = join(dir, "deck.pptx");
+
+  const rows = Array.from({ length: 10 }, (_, i) => [
+    `module_${i + 1}`,
+    `${90 + (i % 9)}%`,
+    `PPT_STACKED_BAR_OUTEND_LABEL`,
+  ]);
+
+  const spec = {
+    title: "Q4 平台架构升级 & 效能复盘",
+    theme: "warm-terracotta",
+    footer: "平台架构组 · 2026 Q4",
+    slides: [
+      { layout_id: "cover", tag: "Q4 REVIEW", title: "平台稳定性与架构演进", subtitle: "从单步构建到多阶段效果图工作流", meta: "平台架构组 · 2026.12" },
+      {
+        layout_id: "bullets",
+        title: "长标识符与结构化要点均可稳定排版",
+        subtitle: "验证下划线标识符自动换行与双层条目",
+        items: [
+          { heading: "关键校验标识", detail: "自动拦截 PPT_STACKED_BAR_OUTEND_LABEL 等陷阱" },
+          "支持单行纯文本与对象条目混排",
+        ],
+        source: "数据来源：nightly CI 回归日志",
+      },
+      {
+        layout_id: "comparison",
+        title: "旧流程与新工作流对比",
+        items: [
+          { title: "单步盲生成", items: ["缺大纲确认", "无法先看风格效果图"] },
+          { title: "5 阶段效果图工作流", items: ["先拍板大纲与节奏", "先选风格样张再量产", "按页局部精修"] },
+        ],
+      },
+      {
+        layout_id: "metrics",
+        title: "核心交付指标",
+        items: [
+          { title: "99.96%", body: "核心服务可用性", detail: "季度零 P0 事故", accent: true },
+          { title: "-62%", body: "CI P95 耗时", detail: "较 Q3 缩短 17 分钟" },
+        ],
+      },
+      {
+        layout_id: "layers",
+        title: "四层解耦架构设计",
+        items: [
+          { title: "接入层", modules: ["CLI 终端", "桌面工作台", "TRAE Skill"] },
+          { title: "编排层", modules: ["大纲策展", "风格样张", "DP 分页"] },
+          { title: "存储层", body: "纯本地文件与只读检查，零外网强依赖" },
+        ],
+      },
+      {
+        layout_id: "matrix",
+        title: "Q1 优先级四象限",
+        xAxis: "复杂度",
+        yAxis: "收益",
+        items: [
+          { badge: "P0", title: "速赢项", body: "上线风格样张与交互预览" },
+          { badge: "P1", title: "战略项", body: "企业母版探查与全量推广" },
+          { badge: "P2", title: "常规项", body: "补充行业场景大纲蓝图" },
+          { badge: "暂缓", title: "低优项", body: "老旧 4:3 兼容" },
+        ],
+      },
+      {
+        layout_id: "table",
+        title: "各模块覆盖率明细",
+        headers: ["模块", "覆盖率", "校验项"],
+        rows,
+        columnWidths: [2, 1, 3],
+        source: "数据来源：main 分支全量单测",
+      },
+      {
+        layout_id: "chart",
+        title: "季度发布频次持续攀升",
+        chartType: "col",
+        categories: ["2026 Q1", "2026 Q2", "2026 Q3", "2026 Q4"],
+        series: [
+          { name: "核心服务集群", values: [18, 24, 35, 52] },
+          { name: "前端桌面端", values: [26, 31, 44, 68] },
+        ],
+        commentary: ["Q3 引入自动门禁后增速明显", "Q4 失败率同步下降"],
+        source: "统计口径：生产主干",
+      },
+      { layout_id: "closing", title: "下一步行动", subtitle: "本周完成试点团队推广", meta: "tools@example.com" },
+    ],
+  };
+
+  await writeFile(input, JSON.stringify(spec), "utf8");
+  const built = runJson(["ppt", "build", "--input", input, "--out", out]);
+  assert.equal(built.exitCode, 0, JSON.stringify(built.payload.error));
+  assert.equal(built.payload.data.theme.id, "warm-terracotta");
+  // 9 input slides; 10-row table splits into 2 pages (5 + 5) -> 10 slides total
+  assert.equal(built.payload.data.slideCount, 10);
+  assert.equal(built.payload.data.layoutReport.slidesSplit, 1);
+  assert.equal(built.payload.data.validation.valid, true);
+  assert.equal(built.payload.data.validation.warningCount, 0);
+
+  // Verify East Asian theme fonts were injected into theme1.xml
+  const zip = await JSZip.loadAsync(await readFile(out));
+  const themeXml = await zip.file("ppt/theme/theme1.xml").async("string");
+  assert.match(themeXml, /<a:ea typeface="Microsoft YaHei"\/>/);
+  assert.match(themeXml, /script="Hans" typeface="Microsoft YaHei"/);
+
+  // Verify --shapes inspection and repeated table headers on both split pages
+  const inspected = runJson(["ppt", "inspect", out, "--shapes"]);
+  assert.equal(inspected.exitCode, 0, inspected.stderr);
+  assert.equal(inspected.payload.data.theme.majorEaFont, "Microsoft YaHei");
+  assert.ok(Array.isArray(inspected.payload.data.slides[0].shapes));
+  assert.ok(inspected.payload.data.slides[0].shapes.length > 0);
+  assert.deepEqual(inspected.payload.data.slides[6].tables[0][0], ["模块", "覆盖率", "校验项"]);
+  assert.deepEqual(inspected.payload.data.slides[7].tables[0][0], ["模块", "覆盖率", "校验项"]);
+  assert.equal(inspected.payload.data.slides[6].tables[0].length, 6); // header + 5 rows
+  assert.equal(inspected.payload.data.slides[7].tables[0].length, 6); // header + 5 rows
+});
+
+test("ppt mockup and ppt preview produce self-contained offline HTML/SVG boards", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "ppt-preview-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const input = join(dir, "sample.json");
+  const mockupOut = join(dir, "style-board.html");
+  const previewOut = join(dir, "preview.html");
+
+  const spec = {
+    title: "研发提效 <2026> & 复盘",
+    theme: "teal-trust",
+    slides: [
+      { layout_id: "cover", title: "研发提效 <2026>", subtitle: "风格样张与全稿预览测试" },
+      { layout_id: "layers", title: "平台分层架构", items: [{ title: "应用层", modules: ["CLI", "桌面端"] }, { title: "引擎层", body: "纯 TS 原生构建" }] },
+      { layout_id: "chart", title: "季度吞吐增长", chartType: "col", categories: ["2026 Q1", "2026 Q2"], series: [{ name: "发布数", values: [20, 45] }], commentary: ["Q2 翻倍增长"] },
+      { layout_id: "table", title: "任务清单", headers: ["事项", "状态"], rows: [["样张预览", "完成"], ["母版探查", "完成"]] },
+    ],
+  };
+  await writeFile(input, JSON.stringify(spec), "utf8");
+
+  const mockup = runJson([
+    "ppt", "mockup",
+    "--input", input,
+    "--out", mockupOut,
+    "--themes", "midnight-executive,teal-trust,coral-energy",
+  ]);
+  assert.equal(mockup.exitCode, 0, JSON.stringify(mockup.payload.error));
+  assert.equal(mockup.payload.data.directions.length, 3);
+  assert.deepEqual(mockup.payload.data.sampleSlides, [1, 2, 3]);
+  const mockupHtml = await readFile(mockupOut, "utf8");
+  assert.match(mockupHtml, /\\u003csvg /);
+  assert.match(mockupHtml, /midnight-executive/);
+  assert.match(mockupHtml, /coral-energy/);
+  assert.doesNotMatch(mockupHtml, /<2026>/);
+
+  const preview = runJson(["ppt", "preview", "--input", input, "--out", previewOut]);
+  assert.equal(preview.exitCode, 0, JSON.stringify(preview.payload.error));
+  assert.equal(preview.payload.data.slideCount, 4);
+  const previewHtml = await readFile(previewOut, "utf8");
+  assert.match(previewHtml, /总览网格/);
+  assert.match(previewHtml, /\\u003csvg /);
+});
+
+test("ppt template-inspect summarizes corporate templates and template build tolerates harmless master rels", async (t) => {
+  const { createRequire } = await import("node:module");
+  const Pptx = createRequire(import.meta.url)("pptxgenjs");
+  const dir = await mkdtemp(join(tmpdir(), "ppt-tpl-inspect-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const source = new Pptx();
+  source.layout = "LAYOUT_WIDE";
+  source.defineSlideMaster({
+    title: "企业封面",
+    background: { color: "102542" },
+    objects: [{ text: { text: "ACME CORP", options: { x: 1, y: 6.9, w: 3, h: 0.3 } } }],
+  });
+  source.defineSlideMaster({
+    title: "深色正文",
+    background: { color: "1B263B" },
+  });
+  const zip = await JSZip.loadAsync(await source.write({ outputType: "nodebuffer" }));
+  // Inject a harmless external hyperlink & tags relationship into slideMaster1.xml.rels
+  const relsKey = "ppt/slideMasters/_rels/slideMaster1.xml.rels";
+  const relsXml = await zip.file(relsKey).async("string");
+  zip.file(
+    relsKey,
+    relsXml.replace(
+      "</Relationships>",
+      '<Relationship Id="rId98" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com" TargetMode="External"/>' +
+      '<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tags" Target="../tags/tag1.xml"/></Relationships>',
+    ),
+  );
+  const tplPath = join(dir, "corp.pptx");
+  await writeFile(tplPath, await zip.generateAsync({ type: "nodebuffer" }));
+
+  const inspected = runJson(["ppt", "template-inspect", tplPath]);
+  assert.equal(inspected.exitCode, 0, JSON.stringify(inspected.payload.error));
+  assert.equal(inspected.payload.data.slideSize.isWidescreen1333, true);
+  assert.ok(inspected.payload.data.layouts.length >= 2);
+  assert.ok(inspected.payload.data.recommendedMappings.cover);
+
+  // Build using template with harmless master rels + dark content background
+  const specPath = join(dir, "deck.json");
+  const outPath = join(dir, "corp-out.pptx");
+  await writeFile(
+    specPath,
+    JSON.stringify({
+      title: "企业汇报",
+      slides: [
+        { layout_id: "cover", title: "年度总结" },
+        { layout_id: "bullets", title: "核心进展", items: ["完成架构升级", "完成模板适配"] },
+      ],
+    }),
+    "utf8",
+  );
+  const built = runJson(["ppt", "build", "--template", tplPath, "--input", specPath, "--out", outPath]);
+  assert.equal(built.exitCode, 0, JSON.stringify(built.payload.error));
+  assert.equal(built.payload.data.validation.valid, true);
+
+  // Mockup with --template should also work cleanly
+  const tplMockup = join(dir, "tpl-board.html");
+  const mocked = runJson(["ppt", "mockup", "--input", specPath, "--template", tplPath, "--out", tplMockup]);
+  assert.equal(mocked.exitCode, 0, JSON.stringify(mocked.payload.error));
+  assert.equal(mocked.payload.data.directions[0].label, "企业模板适配");
+});

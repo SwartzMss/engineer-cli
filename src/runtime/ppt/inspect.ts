@@ -24,10 +24,26 @@ export const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
   /\bx{3,}\b/i,
   /\blorem\s+ipsum\b/i,
   /\bTODO\b/,
+  /\bTBD\b/,
   /\[insert\b/i,
   /\bclick\s+to\s+add\s+(title|text|subtitle)\b/i,
   /\bthis\s+(page|slide)\s+layout\b/i,
+  /待补充|待填写|待定|待完善|待确认内容/,
+  /点击(?:此处)?添加(?:标题|副标题|文本|内容)/,
+  /请在此(?:输入|填写|添加)/,
+  /示例(?:文本|标题|内容)/,
 ];
+
+export interface InspectedShape {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "text" | "shape" | "image" | "table" | "chart" | "group";
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly textPreview: string;
+}
 
 export interface InspectedChart {
   readonly title: string | null;
@@ -52,6 +68,7 @@ export interface InspectedSlide {
   readonly images: InspectedImage[];
   readonly notes: string | null;
   readonly placeholderMatches: string[];
+  readonly shapes?: InspectedShape[];
 }
 
 export interface InspectResult {
@@ -71,6 +88,8 @@ export interface InspectResult {
     readonly name: string | null;
     readonly majorFont: string | null;
     readonly minorFont: string | null;
+    readonly majorEaFont?: string | null;
+    readonly minorEaFont?: string | null;
     readonly colors: Record<string, string>;
   } | null;
   readonly sections: string[];
@@ -264,14 +283,43 @@ function findPlaceholderResidues(texts: readonly string[]): string[] {
   return hits;
 }
 
+function extractBoxInches(xmlFragment: string): { x: number; y: number; w: number; h: number } {
+  const offMatch = /<a:off\b[^>]*>/.exec(xmlFragment);
+  const extMatch = /<a:ext\b[^>]*>/.exec(xmlFragment);
+  const round = (emu: number) => Math.round((emu / EMU_PER_INCH) * 100) / 100;
+  const x = offMatch ? Number.parseInt(extractAttribute(offMatch[0], "x") ?? "0", 10) : 0;
+  const y = offMatch ? Number.parseInt(extractAttribute(offMatch[0], "y") ?? "0", 10) : 0;
+  const cx = extMatch ? Number.parseInt(extractAttribute(extMatch[0], "cx") ?? "0", 10) : 0;
+  const cy = extMatch ? Number.parseInt(extractAttribute(extMatch[0], "cy") ?? "0", 10) : 0;
+  return {
+    x: Number.isFinite(x) ? round(x) : 0,
+    y: Number.isFinite(y) ? round(y) : 0,
+    w: Number.isFinite(cx) ? round(cx) : 0,
+    h: Number.isFinite(cy) ? round(cy) : 0,
+  };
+}
+
 function parseThemeSummary(themeXml: string): InspectResult["theme"] {
   const themeTag = /<a:theme\b[^>]*>/.exec(themeXml);
   const name = themeTag ? extractAttribute(themeTag[0], "name") ?? null : null;
 
-  const majorMatch = /<a:majorFont>[\s\S]*?<a:latin\b[^>]*>/.exec(themeXml);
-  const minorMatch = /<a:minorFont>[\s\S]*?<a:latin\b[^>]*>/.exec(themeXml);
-  const majorFont = majorMatch ? extractAttribute(majorMatch[0], "typeface") ?? null : null;
-  const minorFont = minorMatch ? extractAttribute(minorMatch[0], "typeface") ?? null : null;
+  const majorBlock = /<a:majorFont\b[^>]*>([\s\S]*?)<\/a:majorFont>/.exec(themeXml)?.[1] ?? "";
+  const minorBlock = /<a:minorFont\b[^>]*>([\s\S]*?)<\/a:minorFont>/.exec(themeXml)?.[1] ?? "";
+  const pickLatin = (block: string) => {
+    const m = /<a:latin\b[^>]*>/.exec(block);
+    return m ? extractAttribute(m[0], "typeface") ?? null : null;
+  };
+  const pickEa = (block: string) => {
+    const ea = /<a:ea\b[^>]*>/.exec(block);
+    const eaFace = ea ? extractAttribute(ea[0], "typeface") : undefined;
+    if (eaFace) return eaFace;
+    const hans = /<a:font\b[^>]*\bscript="Hans"[^>]*>/.exec(block);
+    return hans ? extractAttribute(hans[0], "typeface") ?? null : null;
+  };
+  const majorFont = pickLatin(majorBlock);
+  const minorFont = pickLatin(minorBlock);
+  const majorEaFont = pickEa(majorBlock);
+  const minorEaFont = pickEa(minorBlock);
 
   const colors: Record<string, string> = {};
   const schemeMatch = /<a:clrScheme\b[^>]*>([\s\S]*?)<\/a:clrScheme>/.exec(themeXml);
@@ -290,12 +338,24 @@ function parseThemeSummary(themeXml: string): InspectResult["theme"] {
     }
   }
 
-  return { name, majorFont, minorFont, colors };
+  return {
+    name,
+    majorFont,
+    minorFont,
+    ...(majorEaFont ? { majorEaFont } : {}),
+    ...(minorEaFont ? { minorEaFont } : {}),
+    colors,
+  };
+}
+
+export interface InspectOptions {
+  readonly includeShapes?: boolean;
 }
 
 export async function inspectPptxBuffer(
   buffer: Buffer,
   displayPath: string,
+  options: InspectOptions = {},
 ): Promise<InspectResult> {
   let zip: JSZip;
   try {
@@ -399,10 +459,31 @@ export async function inspectPptxBuffer(
     const tables: string[][][] = [];
     const charts: InspectedChart[] = [];
     const images: InspectedImage[] = [];
+    const shapes: InspectedShape[] = [];
     const mdLines: string[] = [`<!-- Slide number: ${String(slideNumber)} -->`];
+
+    const recordShape = (
+      xml: string,
+      kind: InspectedShape["kind"],
+      textPreview: string,
+    ) => {
+      if (!options.includeShapes) return;
+      const cNvPr = /<p:cNvPr\b[^>]*>/.exec(xml);
+      const id = (cNvPr ? extractAttribute(cNvPr[0], "id") : undefined) ?? String(shapes.length + 1);
+      const name = (cNvPr ? extractAttribute(cNvPr[0], "name") : undefined) ?? kind;
+      const box = extractBoxInches(xml);
+      shapes.push({
+        id,
+        name,
+        kind,
+        ...box,
+        textPreview: textPreview.replace(/\s+/g, " ").trim().slice(0, 80),
+      });
+    };
 
     const processShape = async (block: { tag: string; xml: string }): Promise<void> => {
       if (block.tag === "p:grpSp") {
+        recordShape(block.xml, "group", "");
         // Strip outer <p:grpSp> wrapper to inspect child shapes in reading order.
         const inner = block.xml.replace(/^<p:grpSp\b[^>]*>/, "").replace(/<\/p:grpSp>$/, "");
         const children = extractBalancedBlocks(inner, ["p:sp", "p:graphicFrame", "p:pic", "p:grpSp"])
@@ -423,6 +504,7 @@ export async function inspectPptxBuffer(
         const rel = embedId ? slideRelById.get(embedId) : undefined;
         const target = rel ? resolveOpcTarget(slidePart, rel.target, rel.targetMode) : null;
         images.push({ name, alt, target });
+        recordShape(block.xml, "image", alt || name);
         mdLines.push(`![${alt || name}](${target ?? name})`);
         return;
       }
@@ -433,6 +515,7 @@ export async function inspectPptxBuffer(
           const rows = extractTableRows(tblMatch[0]);
           if (rows.length > 0) {
             tables.push(rows);
+            recordShape(block.xml, "table", rows[0]?.join(" | ") ?? "");
             mdLines.push("", ...formatMarkdownTable(rows), "");
           }
         }
@@ -445,6 +528,7 @@ export async function inspectPptxBuffer(
           if (chartXml) {
             const chart = parseChartXml(chartXml);
             charts.push(chart);
+            recordShape(block.xml, "chart", chart.title ?? `${chart.chartType} chart`);
             mdLines.push("", `### Chart${chart.title ? `: ${chart.title}` : ""} (${chart.chartType})`);
             if (chart.categories.length > 0 && chart.series.length > 0) {
               const chartRows: string[][] = [
@@ -463,8 +547,12 @@ export async function inspectPptxBuffer(
 
       if (block.tag === "p:sp") {
         const paragraphs = extractParagraphs(block.xml);
-        if (paragraphs.length === 0) return;
+        if (paragraphs.length === 0) {
+          recordShape(block.xml, "shape", "");
+          return;
+        }
         const joined = paragraphs.join("\n");
+        recordShape(block.xml, "text", joined);
         const phMatch = /<p:ph\b[^>]*>/.exec(block.xml);
         const phType = phMatch ? extractAttribute(phMatch[0], "type") : undefined;
         const isSlideNumber = phType === "sldNum";
@@ -529,6 +617,7 @@ export async function inspectPptxBuffer(
       images,
       notes,
       placeholderMatches: placeholders,
+      ...(options.includeShapes ? { shapes } : {}),
     });
 
     markdownBlocks.push(mdLines.join("\n").replace(/\n{3,}/g, "\n\n").trim());
@@ -547,8 +636,11 @@ export async function inspectPptxBuffer(
   };
 }
 
-export async function inspectPptxFile(filePath: string): Promise<InspectResult> {
+export async function inspectPptxFile(
+  filePath: string,
+  options: InspectOptions = {},
+): Promise<InspectResult> {
   const resolved = resolve(filePath);
   const buffer = await readFile(resolved);
-  return inspectPptxBuffer(buffer, resolved);
+  return inspectPptxBuffer(buffer, resolved, options);
 }

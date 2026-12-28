@@ -64,11 +64,15 @@ interface TextFrame {
   y: number;
   right: number;
   bottom: number;
+  kind?: "text" | "media" | undefined;
+  fontSizePt?: number | undefined;
+  widthPt?: number | undefined;
+  heightPt?: number | undefined;
 }
 
 const normalize = (s: string) => s.normalize("NFKC").replace(/\s/g, "");
 
-// Map directly positioned, horizontal slide text boxes to PDF page fractions.
+// Map directly positioned, horizontal slide text boxes & media frames to PDF page fractions.
 // Group transforms, inherited placeholders and rotations require visual review.
 export async function readFrames(buffer: Buffer, inspected: InspectResult) {
   const zip = await JSZip.loadAsync(buffer);
@@ -78,6 +82,8 @@ export async function readFrames(buffer: Buffer, inspected: InspectResult) {
   if (!size) return [];
   const width = coordinate(size, "cx");
   const height = coordinate(size, "cy");
+  const slideWidthPt = (width / 914400) * 72;
+  const slideHeightPt = (height / 914400) * 72;
   const frames: TextFrame[][] = [];
   for (const slide of inspected.slides) {
     const raw = await zip.file(slide.part)!.async("string");
@@ -91,16 +97,63 @@ export async function readFrames(buffer: Buffer, inspected: InspectResult) {
       const props = shape.getElementsByTagName("a:bodyPr")[0];
       if (!off || !ext || Number(transform?.getAttribute("rot")) || Number(props?.getAttribute("rot")) ||
           (props?.getAttribute("vert") && props.getAttribute("vert") !== "horz")) continue;
-      const text = normalize(Array.from(shape.getElementsByTagName("a:t"), t => t.textContent).join(""));
+      const rawText = Array.from(shape.getElementsByTagName("a:t"), t => t.textContent ?? "").join("");
+      const text = normalize(rawText);
       if (!text) continue;
       const x = coordinate(off, "x") / width;
       const y = coordinate(off, "y") / height;
-      page.push({ text, x, y, right: x + coordinate(ext, "cx") / width,
-        bottom: y + coordinate(ext, "cy") / height });
+      const wFrac = coordinate(ext, "cx") / width;
+      const hFrac = coordinate(ext, "cy") / height;
+      const rPrSizes = Array.from(shape.getElementsByTagName("a:rPr"))
+        .map(el => Number(el.getAttribute("sz")))
+        .filter(n => Number.isFinite(n) && n > 0);
+      const minFontPt = rPrSizes.length ? Math.min(...rPrSizes) / 100 : undefined;
+      page.push({
+        text,
+        x,
+        y,
+        right: x + wFrac,
+        bottom: y + hFrac,
+        kind: "text",
+        fontSizePt: minFontPt,
+        widthPt: wFrac * slideWidthPt,
+        heightPt: hFrac * slideHeightPt,
+      });
+    }
+    for (const tag of ["p:pic", "p:graphicFrame"] as const) {
+      for (const el of Array.from(doc.getElementsByTagName(tag))) {
+        if (el.parentNode?.nodeName !== "p:spTree") continue;
+        const transform = el.getElementsByTagName("a:xfrm")[0];
+        const off = transform?.getElementsByTagName("a:off")[0];
+        const ext = transform?.getElementsByTagName("a:ext")[0];
+        if (!off || !ext || Number(transform?.getAttribute("rot"))) continue;
+        const x = coordinate(off, "x") / width;
+        const y = coordinate(off, "y") / height;
+        const wFrac = coordinate(ext, "cx") / width;
+        const hFrac = coordinate(ext, "cy") / height;
+        if (wFrac <= 0 || hFrac <= 0) continue;
+        const cNvPr = el.getElementsByTagName("p:cNvPr")[0];
+        const label = cNvPr?.getAttribute("name") || (tag === "p:pic" ? "image" : "table/chart");
+        page.push({ text: label, x, y, right: x + wFrac, bottom: y + hFrac, kind: "media" });
+      }
     }
     frames.push(page);
   }
   return frames;
+}
+
+function estimateStaticOverflow(frame: TextFrame): boolean {
+  if (frame.kind === "media" || !frame.fontSizePt || !frame.widthPt || !frame.heightPt) return false;
+  if (frame.text.length < 24 || frame.widthPt < 40 || frame.heightPt < 14) return false;
+  // Conservative estimate (only flag glaring overflow > 1.45x box height)
+  let totalEm = 0;
+  for (const ch of frame.text) {
+    totalEm += /[\u3000-\u9FFF\uF900-\uFAFF]/.test(ch) ? 1.0 : /[A-Z0-9]/.test(ch) ? 0.65 : 0.55;
+  }
+  const emPerLine = Math.max(1, (frame.widthPt * 0.96) / frame.fontSizePt);
+  const estLines = Math.ceil(totalEm / emPerLine);
+  const estHeightPt = estLines * frame.fontSizePt * 1.15;
+  return estHeightPt > frame.heightPt * 1.45;
 }
 
 function overflows(w: TextFrame, frames: TextFrame[], width: number, height: number) {
@@ -126,12 +179,44 @@ function overflows(w: TextFrame, frames: TextFrame[], width: number, height: num
 export function analyzeStaticPages(inspected: InspectResult, warnings: ValidationIssue[], frames: TextFrame[][]) {
   return inspected.slides.map((slide, i) => {
     const findings: Finding[] = warnings.filter(w => w.part === slide.part);
-    const pair = findOverlap(frames[i] ?? [], 0.002);
+    const pageFrames = frames[i] ?? [];
+    const textFrames = pageFrames.filter(f => f.kind !== "media");
+    const mediaFrames = pageFrames.filter(f => f.kind === "media");
+
+    const pair = findOverlap(textFrames, 0.002);
     if (pair) findings.push({
       code: "PPT_STATIC_FRAME_OVERLAP",
       message: "Text boxes intersect: " + pair.map(f => JSON.stringify(f.text.slice(0, 32))).join(" / "),
       fix: "Review the boxes or run visual QA to check actual text positions.",
     });
+
+    // Check text overlapping non-decorative media/table/chart frames
+    let mediaHit: [TextFrame, TextFrame] | undefined;
+    for (const t of textFrames) {
+      for (const m of mediaFrames) {
+        const dx = Math.min(t.right, m.right) - Math.max(t.x, m.x);
+        const dy = Math.min(t.bottom, m.bottom) - Math.max(t.y, m.y);
+        if (dx > Math.max(0.01, 0.2 * Math.min(t.right - t.x, m.right - m.x)) &&
+            dy > Math.max(0.01, 0.35 * Math.min(t.bottom - t.y, m.bottom - m.y))) {
+          mediaHit = [t, m];
+          break;
+        }
+      }
+      if (mediaHit) break;
+    }
+    if (mediaHit) findings.push({
+      code: "PPT_STATIC_MEDIA_OVERLAP",
+      message: `Text box ${JSON.stringify(mediaHit[0].text.slice(0, 28))} overlaps ${mediaHit[1].text}.`,
+      fix: "Adjust coordinates, shorten items, or inspect the slide in ppt preview.",
+    });
+
+    const overflowed = textFrames.find(estimateStaticOverflow);
+    if (overflowed) findings.push({
+      code: "PPT_STATIC_TEXT_OVERFLOW",
+      message: `Text likely overflows its container: ${JSON.stringify(overflowed.text.slice(0, 32))}.`,
+      fix: "Shorten the text, split across slides, or enlarge the text box.",
+    });
+
     return { page: i + 1, findings };
   });
 }
@@ -155,7 +240,7 @@ export function analyzePages(xml: string, inspected: InspectResult, warnings: Va
       code: "PPT_RENDER_OUTSIDE", message: "Text crosses the slide edge: " + excerpt(outside),
       fix: "Shorten the slot or move the text box inside the canvas.",
     });
-    const overflow = words.find(w => overflows(w, frames[i] ?? [], width, height));
+    const overflow = words.find(w => overflows(w, (frames[i] ?? []).filter(f => f.kind !== "media"), width, height));
     if (overflow) findings.push({
       code: "PPT_RENDER_OVERFLOW", message: "Text may exceed its box: " + excerpt(overflow),
       fix: "Inspect the text box. Split long items or increase the available space.",

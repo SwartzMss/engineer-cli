@@ -32,6 +32,27 @@ export async function verifyStandard(buffer: Buffer, file: string, deck: DeckSpe
             return exported.name !== s.name || exported.values.length !== s.values.length ||
               s.values.some((value, j) => Number(exported.values[j]) !== value);
           })) fail("chart data");
+      if (slide.commentary?.items) {
+        const joined = actual.texts.join("\n");
+        for (const item of slide.commentary.items) {
+          if (!joined.includes(item)) fail("chart commentary");
+        }
+      }
+    } else if (slide.type === "table") {
+      const table = actual.tables[0];
+      if (!actual.texts.includes(slide.title) || !table || table.length !== slide.rows.length + 1) {
+        fail("table structure");
+      }
+      const checkedTable = table!;
+      const expectedRows = [slide.headers, ...slide.rows.map(r => r.map(v => String(v)))];
+      for (let r = 0; r < expectedRows.length; r++) {
+        const row = checkedTable[r]!;
+        for (let c = 0; c < expectedRows[r]!.length; c++) {
+          if (row[c] !== expectedRows[r]![c]!.replace(/\s+/g, " ").trim()) {
+            fail("table cell");
+          }
+        }
+      }
     }
   }
 }

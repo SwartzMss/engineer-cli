@@ -223,39 +223,60 @@ engineer-cli --json review prepare --repo . --mode full --out-dir .review
 ]}
 ```
 
-运行 `engineer-cli --json ppt build --input deck.json --out report.pptx`。使用 [标准槽位](skills/pptx/SKILL.md) 时，整稿固定宽屏、微软雅黑和三套可选色板之一。CLI 按内容选择列数、尝试行式卡片、有限缩字并按条目拆页。优先采用可容纳内容的最少页数，再均衡每页条目数，例如 5 张短卡片按 3+2 分页。同页同类槽位采用都能放下的统一字号。输出的 `data.layoutReport` 提供新增页数 slidesSplit、缩字号槽位数 fontReduced 和每页来源 pages（source 从 1 开始）。写文件前检查内容框边界及相交情况，并回读文本、图片引用和图表数据。字体宽度采用保守估算，原生图表内部由 Office 排版，跨设备交付建议预览。槽位仍放不下时返回 `PPT_SPEC_INVALID`。
+运行 `engineer-cli --json ppt build --input deck.json --out report.pptx`。使用 [标准槽位](skills/pptx/SKILL.md) 时，整稿支持全部 14 种语义版式（含原生 `table`、`layers` 分层架构、`matrix` 2×2 四象限与带解读栏的 `chart`）与 10 套内置主题色板，按内容自动适配中文/拉丁字体（并同步写入主题 `<a:ea>`/`Hans` 字体槽位）、选择列数、尝试行式卡片、有限缩字并均衡拆页，同时支持每页 `subtitle`、`source` 与统一 `footer`。输出的 `data.layoutReport` 提供新增页数 `slidesSplit`、缩字号槽位数 `fontReduced` 和每页来源 `pages`（`source` 从 1 开始）。写文件前检查内容框边界及相交情况，并回读文本、表格、图片引用和图表数据。槽位仍放不下时返回 `PPT_SPEC_INVALID`。
+
+### 多阶段效果图样张与全稿交互预览（零外部依赖）
+
+配套 `pptx` Skill 默认采用「大纲确认 → 风格效果图样张选款 → 全稿构建+预览 → 验收微调」5 阶段工作流，无需安装 LibreOffice 或 Python 即可 1 秒产出离线单文件 HTML/SVG 视觉预览：
+
+```bash
+# Stage 2：从代表页生成 2–4 套风格对比效果图画廊（支持按方案总览、同页横向对比与点击放大）
+engineer-cli --json ppt mockup --input sample.json --out style-board.html --themes midnight-executive,teal-trust,warm-terracotta
+
+# Stage 4：生成整套演示稿交互预览（单页演示 + 总览网格 Contact Sheet + 演讲者备注与排版诊断）
+engineer-cli --json ppt preview --input deck.json --out preview.html
+
+# 探查公司母版结构（尺寸、色板、中英文字体、各版式明暗极性、品牌图形安全区与 layout_id 映射）
+engineer-cli --json ppt template-inspect company.potx
+```
 
 ### 使用公司模板
 
 ```bash
+engineer-cli --json ppt template-inspect company.potx
+engineer-cli --json ppt mockup --input sample.json --template company.potx --out style-board.html
 engineer-cli --json ppt build --template company.potx --input deck.json --out report.pptx
 ```
 
-使用上面的 `layout_id` 格式，不设置 `theme` 或 `--theme`。指定本地宽屏（13.333 × 7.5 英寸）的 `.pptx` 或 `.potx`，输出到单独的 `.pptx`。CLI 从第一套母版按页面类型匹配版式，导入主题颜色、字体、母版和所选布局的静态背景、Logo、页眉页脚及内嵌图片。生成的内容仍按标准版式排版，关闭自带页码。模板的旧幻灯片、备注以及单独粘在旧幻灯片上的图片不会迁移。需要复用的元素请放在母版或布局上，动态占位符不会自动填写。
+使用上面的 `layout_id` 格式，不设置 `theme` 或 `--theme`。指定本地宽屏（13.333 × 7.5 英寸）的 `.pptx` 或 `.potx`，输出到单独的 `.pptx`。CLI 从第一套母版按页面类型匹配版式，导入主题颜色、字体、母版和所选布局的静态背景、Logo、页眉页脚及内嵌图片，并自动安全剥离 `tags`/页脚外链等无害母版关系、自适应深色内容页背景上的正文文字对比度。模板的旧幻灯片、备注以及单独粘在旧幻灯片上的图片不会迁移。
 
-检查 `data.templateReport` 中的母版路径 master、各页版式名 layouts、导入图片数 images 和建议预览的页码 reviewPages（从 1 开始）。深色正文背景、复杂背景或继承对象可能与内容框相交时建议复核。边界检查只作提示，无法保证字体替换、组合对象和背景图的实际显示效果。仅使用可信模板，母版和布局上的静态文字也会保留。外链或不支持的母版关系、尺寸错误、尝试覆盖模板等会返回 `PPT_TEMPLATE_INVALID`，请使用内嵌图片和独立输出文件。
+检查 `data.templateReport` 中的母版路径 master、各页版式名 layouts、导入图片数 images 和建议预览的页码 reviewPages（从 1 开始）。外链图片、不支持的嵌入式母版关系、尺寸错误、尝试覆盖模板等会返回 `PPT_TEMPLATE_INVALID`。
 
 原有 `type` 格式继续支持高级定制，不能与 `layout_id` 混用。以下是进阶工作流。
 
-内置纯 TypeScript 实现的原生 PowerPoint（`.pptx` / `.potx`）构建、读取、主题注入与 OOXML 校验工作流（基于 `pptxgenjs`、`jszip` 和 `@xmldom/xmldom`，零 Python 依赖）：
+内置纯 TypeScript 实现的原生 PowerPoint（`.pptx` / `.potx`）构建、预览、读取、主题注入与 OOXML 校验工作流（基于 `pptxgenjs`、`jszip` 和 `@xmldom/xmldom`，零 Python 依赖）：
 
 ```bash
 # 1. 查看 10 套内置主题色板与 Office 安全字体
 engineer-cli --json ppt themes
 
-# 2. 按声明式 deck.json 一键构建原生可编辑 .pptx（自动注入 theme1.xml 并校验 OOXML）
+# 2. 先出风格效果图样张（支持 --themes 或 --template）
+engineer-cli --json ppt mockup --input sample.json --out style-board.html
+
+# 3. 按声明式 deck.json 构建原生可编辑 .pptx + 生成全稿交互预览 preview.html
 engineer-cli --json ppt build --input deck.json --out output.pptx
+engineer-cli --json ppt preview --input deck.json --out preview.html
 
-# 3. 内容 QA：纯 TS 提取逐页文本、表格、图表、图片 alt、演讲者备注与占位符残留
-engineer-cli --json ppt inspect output.pptx --out output.md
+# 4. 内容与形状 QA：纯 TS 提取逐页文本、表格、图表、图片 alt、备注、中英文占位符与形状坐标（--shapes）
+engineer-cli --json ppt inspect output.pptx --out output.md --shapes
 
-# 4. 文件 QA：校验 XML 完整性、关系链、十六进制色值、虚线样式与 PowerPoint 图表陷阱
+# 5. 文件 QA：校验 XML 完整性、关系链、十六进制色值、虚线样式与 PowerPoint 图表陷阱
 engineer-cli --json ppt validate output.pptx --strict
 
-# 5. 对自定义 pptxgenjs 脚本产出的 .pptx 注入主题并自动修复 autoZero/ZIP 目录项
+# 6. 对自定义 pptxgenjs 脚本产出的 .pptx 注入主题并自动修复 autoZero/ZIP 目录项
 engineer-cli --json ppt theme deck.pptx --preset teal-trust --out themed.pptx
 
-# 6. 模板编辑：防 Zip Slip 安全拆包与重新打包
+# 7. 模板编辑：防 Zip Slip 安全拆包与重新打包
 engineer-cli --json ppt unpack template.pptx --out-dir ./unpacked
 engineer-cli --json ppt pack ./unpacked --out edited.pptx
 ```

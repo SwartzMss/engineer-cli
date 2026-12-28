@@ -29,10 +29,45 @@ type Command = typeof commands[number];
 
 // Resolve all paths before opening the file in LibreOffice. Use absolute
 // executables because the conversion runs in a private working directory.
+// Also probe standard OS install locations when running with a real system PATH
+// (so Windows/macOS users with default LibreOffice installs don't silently miss visual QA).
+function standardInstallDirs(command: Command): string[] {
+  const rawPath = process.env.PATH ?? "";
+  const isSystemPath =
+    process.platform === "win32"
+      ? /windows[\\/]+system32/i.test(rawPath)
+      : /(?:^|:)\/(?:usr\/)?bin(?::|$)/.test(rawPath);
+  if (!isSystemPath) return [];
+  if (process.platform === "win32") {
+    if (command === "soffice") {
+      return [
+        "C:\\Program Files\\LibreOffice\\program",
+        "C:\\Program Files (x86)\\LibreOffice\\program",
+        ...(process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, "Programs", "LibreOffice", "program")] : []),
+      ];
+    }
+    return [
+      "C:\\Program Files\\poppler\\Library\\bin",
+      "C:\\Program Files\\poppler\\bin",
+      ...(process.env.ProgramData ? [join(process.env.ProgramData, "chocolatey", "bin")] : []),
+    ];
+  }
+  if (process.platform === "darwin") {
+    if (command === "soffice") {
+      return ["/Applications/LibreOffice.app/Contents/MacOS", "/opt/homebrew/bin", "/usr/local/bin"];
+    }
+    return ["/opt/homebrew/bin", "/usr/local/bin"];
+  }
+  return [];
+}
+
 async function executable(command: Command) {
   const names = process.platform === "win32" ? [command + ".com", command + ".exe"] : [command];
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    if (!dir) continue;
+  const dirs = [
+    ...(process.env.PATH ?? "").split(delimiter).filter(Boolean),
+    ...standardInstallDirs(command),
+  ];
+  for (const dir of dirs) {
     for (const name of names) {
       const file = resolve(dir.replace(/^"|"$/g, ""), name);
       try {

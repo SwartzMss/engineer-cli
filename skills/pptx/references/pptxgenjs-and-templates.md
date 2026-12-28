@@ -1,84 +1,98 @@
-# `pptxgenjs` 进阶避坑与现有模板编辑指南
-
-90% 的新建 PPT 推荐直接用声明式 `engineer-cli --json ppt build`。只有在以下两种进阶场景才需要参考本文件：
-1. 需要超越 `deck.json` 能力的高度定制化 `pptxgenjs` 脚本（如组合双轴图表、特殊几何图形）。
-2. 需要直接修改已有 `.pptx` 或套用公司 `.potx` 品牌母版。
+# 企业母版复用、已有 PPT 改稿、`pptxgenjs` 避坑与 QA 复测
 
 ---
 
-## 一、手写 `pptxgenjs` 脚本时的关键避坑清单
+## 一、复用公司 `.potx` / `.pptx` 母版
 
-1. **先设 `pres.layout` 再加幻灯片**：默认 `LAYOUT_16x9` 是 `10" × 5.625"`，不是 `13.3"`（`LAYOUT_WIDE` 才是 `13.333" × 7.5"`）。越界坐标不会被裁剪，只会消失在画布外。
-2. **十六进制色值严禁带 `#`，严禁 8 位带透明度**：必须写 `"1E2761"`。透明填充用 `transparency: 0-100`，阴影透明用 `opacity: 0.0-1.0`。
-3. **禁止复用同一个 options/shadow 对象**：`pptxgenjs` 会原地把英寸改写成 EMU；每次 `addText`/`addShape` 必须传新对象。
-4. **阴影 `offset` 必须 ≥ 0**：负值会损坏文件；向上投影请设 `angle: 270` + 正 `offset`。
-5. **非占位符 `addText` 务必加 `isTextBox: true`**：否则 PowerPoint 和屏幕阅读器会把文本识别成普通图形。
-6. **文字与图形左对齐时加 `margin: 0`**：消除文本框内置内边距偏移。
-7. **字距选项是 `charSpacing`，不是 `letterSpacing`**（后者会被静默忽略）。
-8. **列表必须用 `bullet: true` + `breakLine: true`（最后一项除外）**：不要手打 `•` 符号；段间距用 `paraSpaceAfter`，不要滥用 `lineSpacing`。
-9. **堆叠柱状/条形图严禁 `dataLabelPosition: "outEnd"`**：PowerPoint 会直接报错损坏；必须用 `"ctr"`、`"inEnd"` 或 `"inBase"`。
-10. **双轴组合图必须同时声明两组 `valAxes` 和两组 `catAxes`**，否则 PowerPoint 会丢弃整个图表并弹窗修复。
-11. **`pres.company` 与 `defineSlideMaster()` 的 `title` 不会被自动转义**：含 `&` 时必须写 `&amp;`。
-12. **绝不重排 `<p:presentation>` 子元素顺序**：保持 `<p:notesMasterIdLst>` 紧跟 `<p:sldIdLst>` 之后。
-13. **脚本生成后必跑 `engineer-cli ppt theme` + `validate`**：
-    ```bash
-    node generate.mjs
-    engineer-cli --json ppt theme deck.pptx --preset teal-trust
-    engineer-cli --json ppt validate deck.pptx --strict
-    engineer-cli --json ppt inspect deck.pptx
-    ```
-    `ppt theme` 会把 12 槽位主题色真正写入 `ppt/theme/theme1.xml`、自动修复 `<c:crossesAt val="autoZero"/>`、校验非法颜色与虚线样式，并剔除云端协作敏感的 ZIP 目录项。
-
----
-
-## 二、复用母版生成新稿
+### 1. 先探查，再套用（告别盲套母版）
+在写 `sample.json` / `deck.json` 之前，先运行探查命令看清公司母版的真实结构：
 
 ```bash
-engineer-cli --json ppt build --input deck.json --template company.pptx --out new.pptx
+engineer-cli --json ppt template-inspect company.potx
 ```
 
-模板可以是本地 .pptx 或 .potx，页面大小需为 13.333 × 7.5 英寸。使用标准 layout_id 且不要指定主题。封面优先用 title，章节和结束页用 secHead，双栏用 twoObj，图表用 chart，图文用 picTx。缺少专用布局时优先取空白、仅标题或正文布局，最后回退到第一版式。仅选第一套母版。原生模板负责背景和品牌，内容使用标准槽位，不自动填充模板占位符。生成后核对版式名与图片数，检查字体、文字对比度、边界和页脚。若模板含外链或特殊对象导致失败，请用静态图片版模板，避免直接丢弃品牌要求。
+重点核对返回结果中的：
+- `data.slideSize.isWidescreen1333`：标准版式要求宽屏 `13.333 × 7.5` 英寸。
+- `data.extractedTheme`：实际提取到的品牌 12 槽位色板与中英文字体。
+- `data.layouts`：各版式名称、类型、背景色、明暗极性（`isDark`）与固定品牌图形坐标（`brandBoxes`），提前预判 Logo/页脚所在安全区。
+- `data.recommendedMappings`：每种 `layout_id` 会自动匹配到的母版版式名。
 
-## 三、修改已有文件的内容
+### 2. 出模板样张效果图 → 全稿构建
+```bash
+# Stage 2：先出模板适配样张效果图供确认
+engineer-cli --json ppt mockup --input sample.json --template company.potx --out style-board.html
 
-无需 Python 或系统 `zip` 命令，全部使用 `engineer-cli ppt` 完成：
+# Stage 4：确认后全稿构建 + 交互预览（不填 theme，不覆盖原模板）
+engineer-cli --json ppt build --input deck.json --template company.potx --out report.pptx
+engineer-cli --json ppt preview --input deck.json --template company.potx --out preview.html
+```
+
+- 仅继承第一套母版与选中版式的静态背景、品牌 Logo、内嵌图片和主题色字体；模板原有幻灯片、备注和普通页上的散落图片不会混入新稿。
+- 常见无害母版元数据关系（`tags`、页脚外链 `hyperlink`、`customXml`、`themeOverride`）会自动安全剥离；外链图片仍会被拦截以防内网外泄。
+- 构建后核对 `data.templateReport.layouts`、`images` 和 `reviewPages`，对 `reviewPages` 标出的页码优先检查对比度与品牌元素避让。
+
+---
+
+## 二、修改已有 `.pptx` / `.potx` 文件
+
+无需 Python 或系统 `zip` 命令，先用 `--shapes` 摸清每页形状坐标与文本，再精准拆包修改：
 
 ```bash
-# 1. 读取现有结构、页序、文本、表格与主题色
-engineer-cli --json ppt inspect template.pptx
+# 1. 读取结构、文本、表格、主题色与每页形状清单（id/name/x/y/w/h/textPreview）
+engineer-cli --json ppt inspect template.pptx --shapes
 
 # 2. 安全拆包到临时目录（自动防 Zip Slip）
 engineer-cli --json ppt unpack template.pptx --out-dir ./.ppt-work/unpacked
 
-# 3. 按需修改 ./.ppt-work/unpacked/ppt/slides/slideN.xml
+# 3. 精准局部修改 ./.ppt-work/unpacked/ppt/slides/slideN.xml
 
-# 4. 打包输出到新文件（切勿直接覆盖原模板）
+# 4. 打包输出到新文件（切勿覆盖原件）
 engineer-cli --json ppt pack ./.ppt-work/unpacked --out ./output.pptx
 
-# 5. 双重 QA：文件完整性 + 内容与占位符残留检查
+# 5. 双重 QA：结构校验 + 内容/占位符核对 + 排版检查
 engineer-cli --json ppt validate ./output.pptx --strict
 engineer-cli --json ppt inspect ./output.pptx
+engineer-cli --json ppt qa ./output.pptx --out-dir ./.ppt-work/qa
 ```
 
-### 编辑 OOXML 时的硬性规则
-
-- **先做结构调整，再改文本内容**：增删页、调页序（`<p:sldIdLst>`）和清理孤儿资源务必在改文字之前完成。
-- **保留原有 XML 命名空间前缀**：只做精准局部修改，不要用会重写前缀的 XML 序列化器整文件重排。
-- **模板槽位数 ≠ 实际条目数**：模板有 4 张卡片而你只有 3 条数据时，必须删掉第 4 张卡片的整个形状组（框+图+字），不要只清空文字留下空框。
-- **逐段使用 `<a:p>`**：列表项每条一个 `<a:p>`，复制兄弟节点的 `<a:pPr>` 保留行距和项目符号样式；不要把多条拼接塞进一个 `<a:t>`。
-- **保留首尾空格**：带首尾空格的 `<a:t>` 必须写 `<a:t xml:space="preserve">`。
-- **删除带动画的形状时同步清理 `<p:timing>`**：否则 PowerPoint 打开时会提示修复文档。
-- **`.potx` 模板保持扩展名**：编辑 `.potx` 时输出文件名也保留 `.potx`（或在 `[Content_Types].xml` 中确认主文档 ContentType）。
+### 编辑 OOXML 的硬性规则
+- **先结构、后文本**：增删页、调 `<p:sldIdLst>` 页序和清理孤儿资源务必在改文字之前完成。
+- **保留原有命名空间前缀**：只做精准局部替换，不用会重写前缀的序列化器整文件重排。
+- **槽位多于数据时删掉整组形状**：模板有 4 张卡而你只有 3 条数据，必须删除第 4 张卡的整个形状组，绝不留空框。
+- **逐段用 `<a:p>`**：列表项每条一个 `<a:p>` 并复用兄弟节点的 `<a:pPr>`；带首尾空格的 `<a:t>` 必须加 `xml:space="preserve"`。
+- **删带动画的形状时同步清理 `<p:timing>`**，否则 PowerPoint 会弹窗修复。
+- **编辑 `.potx` 模板时保留 `.potx` 扩展名**。
 
 ---
 
-## 四、视觉验收与复测
+## 三、质量验收（`ppt qa`）与局部复测闭环
 
 ```bash
-engineer-cli --json ppt qa output.pptx --out-dir previews
+engineer-cli --json ppt qa output.pptx --out-dir ./.ppt-work/qa
 ```
 
-1. 仅对可信的本地文件运行。默认自动检测 soffice、pdftotext、pdftoppm。若 mode 为 static，核对 findings 和 warnings，PPT_STATIC_FRAME_OVERLAP 表示文本框相交，需结合源稿复核。可正常交付静态检查合格的文件，注明未渲染，不要求安装软件。只有 visual 模式生成 PNG。用户指定必须生成预览时用 --mode visual。只加 --strict 也要求渲染，允许静态降级的严格检查请显式加 --mode auto --strict。
-2. 默认从 data 读报告，若用了 --strict 且返回 PPT_QA_REVIEW_REQUIRED，从 error.details 读报告。按页查看 image、findings 与 warnings。PPT_RENDER_OVERLAP 表示词框大幅相交，PPT_RENDER_OUTSIDE 指向页边界，PPT_RENDER_OVERFLOW 指向疑似文本框溢出，PPT_RENDER_TEXT_MISSING 表示 PDF 文字层未找到部分原文。有预览时先查看 PNG 排除字体替换或解析误差。
-3. 对标准稿按 `layoutReport.pages[页码-1].source` 找回输入页（从 1 开始）。把超长条目分成多个完整短句、减少本页项目或切换版式，保持事实、数值、单位与顺序。自定义页可以调整框的位置或尺寸。确认有权限才改已有文件，优先修改工作副本，避免覆盖模板或原稿。
-4. 重新 build 到新文件并再次 qa。分页可能变化，使用新报告核对全部受影响页面，比较修改前后的报告和可用预览。未改善时报告剩余问题和路径，勿无限重试。检查图片是否遮挡标题、图表标签是否挤压、页脚是否清晰、背景对比度是否足够。区分自动检查与实际目检。
+1. **自动环境探测与降级**：默认检测 `soffice`（含 Windows/macOS LibreOffice 常见默认安装目录）、`pdftotext`、`pdftoppm`。
+   - **视觉模式（`mode: "visual"`）**：生成逐页 PNG 并比对 PDF 文字层位置与完整性，报告 `PPT_RENDER_OUTSIDE`、`PPT_RENDER_OVERFLOW`、`PPT_RENDER_OVERLAP`、`PPT_RENDER_TEXT_MISSING`。优先查看 `reviewPages` 与 `templateReport.reviewPages` 并集对应的 PNG，正式交付逐页看图。
+   - **静态模式（`mode: "static"`）**：无需安装办公软件，仍检查 OOXML 结构、画布越界、中英文占位符残留（`PPT_PLACEHOLDER_TEXT`）、文本框重叠（`PPT_STATIC_FRAME_OVERLAP`）、图文/表/图遮挡（`PPT_STATIC_MEDIA_OVERLAP`）及明显文本溢出（`PPT_STATIC_TEXT_OVERFLOW`）。静态合格时可交付 `.pptx` 与 `preview.html`，注明未经过 Office 真渲染目检，不强迫用户装软件。
+   - 用户显式要求真渲染截图用 `--mode visual`；允许静态降级的严格检查用 `--mode auto --strict`；仅传 `--strict` 强制要求视觉检查，失败报告在 `error.details` 中。
+2. **定位与复测**：对标准稿按 `layoutReport.pages[页码-1].source` 定位源 `deck.json` 的第 `source` 页（1-based），把超长项拆分、换更匹配版式或精简文案（不丢事实与数字），重新执行 `ppt build` + `ppt preview` + `ppt qa`。若连续两次未改善则明确汇报剩余问题与路径，避免死循环。
+
+---
+
+## 四、手写 `pptxgenjs` 进阶脚本避坑清单
+
+95% 场景请直接用声明式 `ppt build`；仅在需要双轴组合图或特殊矢量几何时手写脚本，并务必遵守：
+1. **先设 `pres.layout` 再加页**：`LAYOUT_16x9` 是 `10"×5.625"`，`LAYOUT_WIDE` 才是 `13.333"×7.5"`。
+2. **色值严格 6 位十六进制且无 `#`**：透明度用 `transparency: 0-100` / `opacity: 0-1`。
+3. **严禁复用同一个 options / shadow 对象**：`pptxgenjs` 会原地把英寸改写为 EMU。
+4. **阴影 `offset` 必须 ≥ 0**：向上投影设 `angle: 270` + 正 `offset`。
+5. **非占位符 `addText` 必加 `isTextBox: true` 与 `margin: 0`**；字距用 `charSpacing`（不是 `letterSpacing`）。
+6. **堆叠柱/条形图严禁 `dataLabelPosition: "outEnd"`**（必须用 `"ctr"` / `"inEnd"` / `"inBase"`）；双轴组合图必须同时声明两组 `valAxes` 与两组 `catAxes`。
+7. **`pres.company` 与 `defineSlideMaster().title` 含 `&` 需手动转义为 `&amp;`**；绝不重排 `<p:presentation>` 子元素顺序。
+8. **脚本跑完必过主题注入与严格校验**：
+   ```bash
+   node generate.mjs
+   engineer-cli --json ppt theme deck.pptx --preset teal-trust
+   engineer-cli --json ppt validate deck.pptx --strict
+   engineer-cli --json ppt inspect deck.pptx
+   ```

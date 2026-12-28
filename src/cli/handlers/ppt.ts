@@ -9,7 +9,10 @@ import {
   buildDeckFromSpec,
   customThemeSchema,
   inspectPptxFile,
+  inspectTemplate,
   packPptx,
+  renderDeckPreview,
+  renderStyleMockup,
   resolveTheme,
   unpackPptx,
   validatePptxFile,
@@ -26,6 +29,22 @@ export interface PptBuildCommandOptions {
 
 export interface PptInspectCommandOptions {
   readonly out?: string;
+  readonly shapes?: boolean;
+}
+
+export interface PptPreviewCommandOptions {
+  readonly input?: string;
+  readonly out?: string;
+  readonly template?: string;
+  readonly theme?: string;
+}
+
+export interface PptMockupCommandOptions {
+  readonly input?: string;
+  readonly out?: string;
+  readonly themes?: string;
+  readonly template?: string;
+  readonly slides?: string;
 }
 
 export interface PptValidateCommandOptions {
@@ -194,7 +213,9 @@ export async function handlePptInspect(
   }
 
   try {
-    const result = await inspectPptxFile(file);
+    const result = await inspectPptxFile(file, {
+      includeShapes: Boolean(options.shapes),
+    });
     let markdownOutputPath: string | undefined;
     if (options.out) {
       markdownOutputPath = resolve(options.out);
@@ -212,6 +233,123 @@ export async function handlePptInspect(
       error instanceof Error ? error.message : String(error),
       {
         hint: "Verify the file exists and is a readable .pptx/.potx/.pptm/.ppsx ZIP archive.",
+        exitCode: 2,
+      },
+    );
+  }
+}
+
+export async function handlePptPreview(options: PptPreviewCommandOptions) {
+  if (!options.input) {
+    invalidArg(
+      "--input <deck.json> is required.",
+      "Pass a declarative deck JSON file with --input <path>.",
+    );
+  }
+  if (!options.out) {
+    invalidArg(
+      "--out <preview.html> is required.",
+      "Specify the output .html preview path with --out <path>.",
+    );
+  }
+  if (options.template !== undefined && options.theme !== undefined) {
+    throw new CliError("PPT_TEMPLATE_INVALID", "Cannot combine --template and --theme.", {
+      hint: "Remove --theme to preview using the template palette.",
+      exitCode: 2,
+    });
+  }
+
+  const inputPath = resolve(options.input);
+  const rawSpec = await readJsonInput(inputPath, "deck spec");
+  const themeOverride =
+    options.theme !== undefined ? await parseThemeInput(options.theme) : undefined;
+
+  try {
+    return await renderDeckPreview(rawSpec, {
+      outPath: options.out,
+      baseDir: dirname(inputPath),
+      ...(options.template !== undefined ? { templatePath: options.template } : {}),
+      ...(themeOverride !== undefined ? { themeOverride } : {}),
+    });
+  } catch (error) {
+    if (error instanceof CliError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    const code = message.startsWith("Invalid deck specification")
+      ? "PPT_SPEC_INVALID"
+      : "PPT_PREVIEW_FAILED";
+    throw new CliError(code, message, {
+      hint: "Check deck.json slots and image/template paths, then retry ppt preview.",
+      exitCode: 2,
+    });
+  }
+}
+
+export async function handlePptMockup(options: PptMockupCommandOptions) {
+  if (!options.input) {
+    invalidArg(
+      "--input <deck.json> is required.",
+      "Pass a sample or full deck JSON file with --input <path>.",
+    );
+  }
+  if (!options.out) {
+    invalidArg(
+      "--out <style-board.html> is required.",
+      "Specify the output .html style-board path with --out <path>.",
+    );
+  }
+  if (options.template !== undefined && options.themes !== undefined) {
+    throw new CliError("PPT_TEMPLATE_INVALID", "Cannot combine --template and --themes.", {
+      hint: "Use either --template for a corporate template mockup or --themes for built-in style comparison.",
+      exitCode: 2,
+    });
+  }
+
+  const inputPath = resolve(options.input);
+  const rawSpec = await readJsonInput(inputPath, "deck spec");
+  const themes = options.themes
+    ? options.themes.split(",").map((s) => s.trim()).filter(Boolean)
+    : undefined;
+  const sampleSlides = options.slides
+    ? options.slides.split(",").map((s) => Number.parseInt(s.trim(), 10)).filter((n) => Number.isInteger(n) && n > 0)
+    : undefined;
+
+  try {
+    return await renderStyleMockup(rawSpec, {
+      outPath: options.out,
+      baseDir: dirname(inputPath),
+      ...(themes && themes.length > 0 ? { themes } : {}),
+      ...(options.template !== undefined ? { templatePath: options.template } : {}),
+      ...(sampleSlides && sampleSlides.length > 0 ? { sampleSlides } : {}),
+    });
+  } catch (error) {
+    if (error instanceof CliError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    const code = message.startsWith("Invalid deck specification")
+      ? "PPT_SPEC_INVALID"
+      : "PPT_MOCKUP_FAILED";
+    throw new CliError(code, message, {
+      hint: 'Verify deck.json and preset IDs (run "engineer-cli --json ppt themes") and retry ppt mockup.',
+      exitCode: 2,
+    });
+  }
+}
+
+export async function handlePptTemplateInspect(file: string) {
+  if (!file || !file.trim()) {
+    invalidArg(
+      "A .pptx or .potx template file path is required.",
+      "Run: engineer-cli --json ppt template-inspect <company.potx>",
+    );
+  }
+  try {
+    return await inspectTemplate(file);
+  } catch (error) {
+    if (error instanceof CliError) throw error;
+    throw new CliError(
+      "PPT_TEMPLATE_INVALID",
+      error instanceof Error ? error.message : String(error),
+      {
+        hint: "Provide a valid local .pptx or .potx template file with at least one slide master and layout.",
         exitCode: 2,
       },
     );

@@ -201,18 +201,22 @@ function addSlideHeader(
 ): number {
   const titleColor = dark ? theme.colors.lt1 : theme.colors.dk1;
   const subColor = dark ? theme.surfaces.darkMutedText : theme.surfaces.mutedText;
+  const isWide = metrics.width > 12;
+  const headerY = isWide ? 0.34 : metrics.headerY;
+  const titleH = isWide ? 0.86 : 0.46 * metrics.scale;
+  const titleFont = isWide ? 30 : pt(24, metrics);
 
   slide.addText(title, {
     x: metrics.marginX,
-    y: metrics.headerY,
+    y: headerY,
     w: metrics.contentWidth,
-    h: 0.46 * metrics.scale,
+    h: titleH,
     fontFace: theme.headFontFace,
-    fontSize: pt(24, metrics),
+    fontSize: titleFont,
     bold: true,
     color: titleColor,
     margin: 0,
-    valign: "top",
+    valign: isWide ? "middle" : "top",
     isTextBox: true,
     objectName: "slide-title",
   });
@@ -220,21 +224,21 @@ function addSlideHeader(
   if (subtitle) {
     slide.addText(subtitle, {
       x: metrics.marginX,
-      y: metrics.headerY + 0.48 * metrics.scale,
+      y: isWide ? 1.21 : headerY + 0.48 * metrics.scale,
       w: metrics.contentWidth,
-      h: 0.34 * metrics.scale,
+      h: 0.34 * (isWide ? 1 : metrics.scale),
       fontFace: theme.bodyFontFace,
-      fontSize: pt(12, metrics),
+      fontSize: isWide ? 14 : pt(12, metrics),
       color: subColor,
       margin: 0,
       valign: "top",
       isTextBox: true,
       objectName: "slide-subtitle",
     });
-    return metrics.contentTop + 0.04 * metrics.scale;
+    return isWide ? 1.65 : metrics.contentTop + 0.04 * metrics.scale;
   }
 
-  return metrics.headerY + 0.64 * metrics.scale;
+  return isWide ? 1.65 : headerY + 0.64 * metrics.scale;
 }
 
 function addSlideFooter(
@@ -390,11 +394,13 @@ async function renderSlide(
         cursorY += 0.38 * metrics.scale;
       }
 
+      const titleLines = Math.max(1, Math.min(3, Math.ceil(spec.title.length / (hasImage ? 14 : 22))));
+      const titleH = (0.58 + (titleLines - 1) * 0.48) * metrics.scale;
       slide.addText(spec.title, {
         x: metrics.marginX,
         y: cursorY,
         w: textW,
-        h: 1.5 * metrics.scale,
+        h: titleH,
         fontFace: theme.headFontFace,
         fontSize: pt(36, metrics),
         bold: true,
@@ -404,7 +410,7 @@ async function renderSlide(
         isTextBox: true,
         objectName: "cover-title",
       });
-      cursorY += 1.55 * metrics.scale;
+      cursorY += titleH + 0.16 * metrics.scale;
 
       if (spec.subtitle) {
         slide.addText(spec.subtitle, {
@@ -484,11 +490,13 @@ async function renderSlide(
         cursorY += 0.44 * metrics.scale;
       }
 
+      const secTitleLines = Math.max(1, Math.min(2, Math.ceil(spec.title.length / 22)));
+      const secTitleH = (0.62 + (secTitleLines - 1) * 0.46) * metrics.scale;
       slide.addText(spec.title, {
         x: metrics.marginX,
         y: cursorY,
         w: metrics.contentWidth * 0.9,
-        h: 1.15 * metrics.scale,
+        h: secTitleH,
         fontFace: theme.headFontFace,
         fontSize: pt(34, metrics),
         bold: true,
@@ -501,7 +509,7 @@ async function renderSlide(
       if (spec.subtitle) {
         slide.addText(spec.subtitle, {
           x: metrics.marginX,
-          y: cursorY + 1.18 * metrics.scale,
+          y: cursorY + secTitleH + 0.14 * metrics.scale,
           w: metrics.contentWidth * 0.82,
           h: 0.7 * metrics.scale,
           fontFace: theme.bodyFontFace,
@@ -887,7 +895,7 @@ async function renderSlide(
           h: takeawayH,
           fontFace: theme.bodyFontFace,
           fontSize: pt(13.5, metrics),
-          italic: true,
+          bold: true,
           color: theme.colors.dk2,
           margin: 0,
           valign: "middle",
@@ -1099,7 +1107,8 @@ async function renderSlide(
     case "chart": {
       slide.background = { color: theme.surfaces.lightBg };
       const top = addSlideHeader(slide, spec.title, spec.subtitle, theme, metrics, false);
-      const availH = metrics.footerY - top - 0.16 * metrics.scale;
+      const captionH = spec.caption ? 0.3 * metrics.scale : 0;
+      const availH = metrics.footerY - top - captionH - 0.16 * metrics.scale;
       const hasCommentary = spec.commentary !== undefined;
       const gap = 0.3 * metrics.scale;
       const chartW = hasCommentary ? metrics.contentWidth * 0.65 : metrics.contentWidth;
@@ -1153,25 +1162,25 @@ async function renderSlide(
         showTitle: Boolean(spec.chartTitle),
         title: spec.chartTitle ?? "",
         titleColor: theme.colors.dk1,
-        titleFontFace: "+mj-lt",
+        titleFontFace: theme.headFontFace,
         titleFontSize: pt(14, metrics),
         showLegend: spec.showLegend ?? spec.series.length > 1,
         legendPos: "b",
         legendColor: theme.surfaces.mutedText,
-        legendFontFace: "+mn-lt",
+        legendFontFace: theme.bodyFontFace,
         legendFontSize: pt(10, metrics),
         showValue: spec.showValues ?? (spec.chartType !== "scatter" && spec.chartType !== "radar"),
         // PowerPoint rejects dataLabelPosition="outEnd" on stacked bar/column charts.
         dataLabelPosition: isStacked ? "ctr" : "outEnd",
         dataLabelColor: isStacked ? theme.colors.lt1 : theme.colors.dk1,
-        dataLabelFontFace: "+mn-lt",
+        dataLabelFontFace: theme.bodyFontFace,
         dataLabelFontSize: pt(10, metrics),
-        chartColors: isScatter ? chartColors : chartColors,
+        chartColors,
         catAxisLabelColor: theme.surfaces.mutedText,
-        catAxisLabelFontFace: "+mn-lt",
+        catAxisLabelFontFace: theme.bodyFontFace,
         catAxisLabelFontSize: pt(10, metrics),
         valAxisLabelColor: theme.surfaces.mutedText,
-        valAxisLabelFontFace: "+mn-lt",
+        valAxisLabelFontFace: theme.bodyFontFace,
         valAxisLabelFontSize: pt(10, metrics),
         valGridLine: { color: theme.surfaces.cardBorder, size: 0.75, style: "solid" },
         catGridLine: { style: "none" },
@@ -1256,6 +1265,22 @@ async function renderSlide(
             objectName: "chart-commentary-items",
           });
         }
+      }
+
+      if (spec.caption) {
+        slide.addText(spec.caption, {
+          x: metrics.marginX,
+          y: metrics.footerY - captionH - 0.04 * metrics.scale,
+          w: metrics.contentWidth,
+          h: captionH,
+          fontFace: theme.bodyFontFace,
+          fontSize: pt(10, metrics),
+          color: theme.surfaces.mutedText,
+          margin: 0,
+          valign: "bottom",
+          isTextBox: true,
+          objectName: "chart-caption",
+        });
       }
 
       addSlideFooter(slide, deck, slideNum, totalSlides, theme, metrics, false);

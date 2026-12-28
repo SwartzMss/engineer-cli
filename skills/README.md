@@ -85,8 +85,8 @@ npm 安装不会自动修改 TRAE 用户目录。Skill 文件由 CLI 从当前 n
 ### pptx
 
 - 目录：`skills/pptx/`
-- 用途：原生可编辑 PowerPoint（`.pptx` / `.potx`）制作、读取、主题注入、OOXML 校验与模板编辑工作流，调用 `engineer-cli --json ppt ...`（纯 TypeScript，零 Python 依赖）。
-- 覆盖声明式 `deck.json` 构建、10 套内置主题色板与中英文字体排版规范、`pptxgenjs` 进阶避坑及模板拆包/打包编辑指南。
+- 用途：多阶段原生可编辑 PowerPoint（`.pptx` / `.potx`）制作、风格效果图样张对比、全稿交互预览、企业母版探查复用与质量验收工作流，调用 `engineer-cli --json ppt ...`（纯 TypeScript，零 Python 依赖）。
+- 覆盖 5 阶段人工确认工作流（大纲策展 → `ppt mockup` 风格效果图样张选款 → 资产准备 → `ppt build` + `ppt preview` 全稿构建预览 → `ppt qa` 验收与按页精修）、14 种标准版式（含原生表格、分层架构与四象限矩阵）、10 套主题色板与中英文排版规范、企业母版探查/复用及模板改稿指南。
 
 ### dev-wrapped
 

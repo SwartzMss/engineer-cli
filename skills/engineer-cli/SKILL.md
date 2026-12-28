@@ -57,7 +57,7 @@ engineer-cli <domain> <command> --help
 - `preferences` 管理跨项目的个人协作偏好。用 `engineer-cli preferences --help` 查看 list、add、edit 和 remove 的用法。
 - `feedback`：记录并按需上报经脱敏的 CLI 或 Skill 优化建议（`list`、`submit`、`sync`、`remove`）。用 `engineer-cli feedback --help` 查看子命令与参数。
 - `review`：面向内网/离线场景的只读代码审查命令域（`prepare`、`finalize`、`extract-patch`），支持固定提交证据校验、红蓝反证核验、原生 C/C++ 上下文收集及 Markdown/SARIF/GitLab 评论生成。用 `engineer-cli review --help` 查看子命令与参数。
-- `ppt`：原生 PowerPoint（`.pptx` / `.potx`）制作与处理命令域（`themes`、`build`、`inspect`、`validate`、`qa`、`theme`、`unpack`、`pack`），纯 TypeScript 实现、零 Python 依赖。新建优先使用 `layout_id` 固定版式，套用公司母版用 `ppt build --template`，排版检查用 `ppt qa`（缺工具自动降级，要求预览用 `--mode visual`，参数见 `ppt qa --help`），制作、读取、校验或编辑 PPT 时配合 `pptx` Skill 使用；用 `engineer-cli ppt --help` 查看子命令与参数。
+- `ppt`：原生 PowerPoint（`.pptx` / `.potx`）多阶段制作与处理命令域（`themes`、`mockup`、`preview`、`build`、`template-inspect`、`inspect`、`validate`、`qa`、`theme`、`unpack`、`pack`），纯 TypeScript 实现、零 Python 依赖。支持先用 `ppt mockup` 出 2–4 套风格效果图样张（离线 `.html` 画廊）选款、再用 `ppt build`（14 种 `layout_id` 固定版式含表格/分层架构/四象限矩阵与 10 套主题）和 `ppt preview` 出原生 `.pptx` 与全稿交互预览，套用公司母版先用 `ppt template-inspect` 再 `--template`，排版验收用 `ppt qa`；制作、读取、校验或编辑 PPT 时配合 `pptx` Skill 使用；用 `engineer-cli ppt --help` 查看子命令与参数。
 
 ## 任务后体验复盘与优化建议
 

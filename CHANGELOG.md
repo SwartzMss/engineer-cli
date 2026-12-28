@@ -2,6 +2,12 @@
 
 ## 未发布
 
+- 全面重构 `pptx` Skill 与 `ppt` 运行时为「多阶段效果图工作流」：
+  - **离线风格效果图样张与全稿交互预览**：新增 `ppt mockup`（Stage 2 风格探索画廊 `style-board.html`，支持 2–4 套内置主题或企业母版按方案总览、同页横向对比与点击放大）与 `ppt preview`（全稿交互预览 `preview.html`，支持单页精看、总览网格 Contact Sheet、演讲者备注与版式诊断），纯 TypeScript 离线 HTML/SVG 生成、零外部软件依赖。
+  - **标准版式视觉升级与能力补齐**：移除标准页标题下装饰横线与卡片左侧竖条，升级为圆角卡片与细边框，统一 `chart` 页头排版；主路径 `layout_id` 新增原生 `table`（超 7 行自动分页并重复表头）、`layers`（分层架构图）与 `matrix`（2×2 象限矩阵），开放全部 10 套主题、每页 `subtitle`/`source`、顶层 `footer`、升级版 `comparison`（支持分点列表）、`bullets`/`agenda`（支持 `{heading,detail}`）、`metrics`（支持 `detail`/`accent`）及放宽标签并带解读栏的 `chart`；同步修复 `<a:ea>`/`Hans` 东亚主题字体注入、长下划线代码标识符换行与中英文自动字体适配。
+  - **企业母版探查与 QA 强化**：新增 `ppt template-inspect` 与 `ppt inspect --shapes`；企业模板复用兼容剥离 `tags`/页脚外链等无害母版关系并补全深色背景正文对比度适配；`ppt qa` 增加 Windows/macOS LibreOffice 默认安装目录探测、静态图文/表格重叠与明显文本溢出检查，以及中文占位符（`待补充`/`待定`/`TBD` 等）扫描。
+  - **5 阶段人工确认工作流 Skill 与桌面端联动**：重构 `skills/pptx/SKILL.md` 并新增 `references/workflow-stages.md`（工作区约定、确认卡点与 5 类工程汇报蓝图），同步更新小跃桌面助手内置「PPT 设计师」指令以默认执行「大纲 → 效果图样张 → 构建与预览 → 验收精修」流程。原有 CLI 命令与 JSON 契约保持向后兼容。
+
 - 小跃桌面助手新增基于 npm 源的主程序自升级能力（方案 B）与智能体图标选择器：
   - **桌面主程序 npm 源自动升级**：新增 `desktop/src-tauri/src/updater.rs` 与 `npm run desktop:pack-release` 发版脚本，复用「设置 → 关于与更新」中的同一套自定义 npm 更新源分发 `@swartzmss/engineer-assistant-win32-x64`（约 4.3 MB），支持版本号 Semver 比对、SHA-256 与 PE 头校验、Windows 原地原子重命名自替换（失败自动回滚）与重启后 `.old` 自动清理；「设置 → 关于与更新」新增独立的桌面主程序更新卡片与一键「下载并重启升级」。
   - **智能体图标与底色选择器**：在「团队 → 新建/编辑智能体」名称左侧新增分类悬浮图标选择器（动物 / 角色 / 效率 / 极简线性共 100 款图标，支持中英文实时搜索与 6 色柔和底色组合），向后兼容旧头像存储格式并全应用实时同步。

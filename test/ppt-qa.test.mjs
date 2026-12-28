@@ -67,6 +67,50 @@ test("auto QA without external tools still checks the file, content and text box
   assert.equal(runQa(file, dir).error.code, "PPT_QA_FAILED");
 });
 
+test("static QA also catches Chinese placeholders, media overlap, and glaring text overflow", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "qa-static-v2-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const tinyPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await writeFile(join(dir, "pic.png"), tinyPng);
+  const file = join(dir, "issues.pptx");
+  await buildDeckFromSpec({
+    title: "Static QA v2",
+    showSlideNumbers: false,
+    slides: [
+      {
+        type: "custom",
+        elements: [
+          { kind: "text", x: 1, y: 1, w: 4, h: 1, text: "此处数据待补充" },
+        ],
+      },
+      {
+        type: "custom",
+        elements: [
+          { kind: "image", x: 1, y: 1, w: 3, h: 2, path: "pic.png" },
+          { kind: "text", x: 1.2, y: 1.2, w: 2.5, h: 1.2, text: "覆盖在图片上的文字" },
+        ],
+      },
+      {
+        type: "custom",
+        elements: [
+          { kind: "text", x: 1, y: 1, w: 2.0, h: 0.4, fontSize: 18, text: "超长溢出测试内容".repeat(20) },
+        ],
+      },
+    ],
+  }, { outPath: file, baseDir: dir });
+
+  const qa = runQa(file, dir, "--mode", "static");
+  assert.equal(qa.exit, 0);
+  assert.equal(qa.data.passed, false);
+  assert.deepEqual(qa.data.reviewPages, [1, 2, 3]);
+  assert.ok(qa.data.pages[0].findings.some((f) => f.code === "PPT_PLACEHOLDER_TEXT"));
+  assert.ok(qa.data.pages[1].findings.some((f) => f.code === "PPT_STATIC_MEDIA_OVERLAP"));
+  assert.ok(qa.data.pages[2].findings.some((f) => f.code === "PPT_STATIC_TEXT_OVERFLOW"));
+});
+
 test("ppt qa CLI checks missing tools, isolates runs and preserves strict findings", {
   skip: process.platform === "win32",
 }, async t => {
